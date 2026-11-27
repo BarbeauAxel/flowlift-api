@@ -168,7 +168,76 @@ Sous Linux (CI, Docker), SkiaSharp utilise `SkiaSharp.NativeAssets.Linux.NoDepen
 bibliothèque système n'est à installer.
 
 En local, les fichiers vont dans `Storage:LocalPath` (`src/Flowlift.Api/storage/`, ignoré par git). En
-Development, ils sont servis sous `/files/...`. Cloudflare R2 remplacera `LocalFileStorage` sans toucher au métier.
+Ils sont servis sous `/files/...` tant que le stockage est `Local`. En production, `R2FileStorage`
+(`Storage:Provider=R2`) le remplace sans toucher au métier.
+
+## Production
+
+L'hébergeur n'est pas encore choisi, mais l'image, les migrations et la configuration sont prêtes.
+
+### Image Docker
+
+```bash
+docker build -t flowlift-api .                        # API (port 8080, utilisateur non-root 1654)
+docker build --target migrator -t flowlift-migrator . # migration bundle
+docker compose --profile full up -d --build --wait    # test local : PostgreSQL, migrations, seed, API
+curl http://localhost:8080/health
+```
+
+- **Base** : image `aspnet:10.0-noble-chiseled-extra` (sans shell, avec ICU et tzdata). Le `HEALTHCHECK`
+  appelle `dotnet Flowlift.Api.dll healthcheck`.
+- **Profil `full`** : il utilise des valeurs **locales et publiques** (clé JWT, mot de passe PostgreSQL), à ne
+  jamais réutiliser.
+
+### Migrations
+
+L'API ne migre **jamais** seule. La CI produit un migration bundle autonome (artefact `efbundle-linux-x64`),
+également disponible en image `migrator`. On l'applique avant chaque déploiement :
+
+```bash
+./efbundle --connection "Host=…;Port=5432;Database=flowlift;Username=…;Password=…;SSL Mode=Require"
+# ou : docker run --rm flowlift-migrator --connection "…"
+dotnet Flowlift.Api.dll seed   # données de référence (idempotent), après les migrations
+```
+
+Le bundle est idempotent : il n'applique que les migrations manquantes.
+
+### Variables d'environnement
+
+Aucun secret dans les fichiers `appsettings*.json`. En Production, l'API **refuse de démarrer** si une variable
+obligatoire manque, et le message liste les variables concernées.
+
+| Variable | Obligatoire | Rôle |
+| --- | --- | --- |
+| `ConnectionStrings__Flowlift` | oui | Connexion PostgreSQL |
+| `Jwt__Key` | oui | Clé HS256 en base64 (64 octets aléatoires, 32 au minimum) |
+| `Jwt__Issuer`, `Jwt__Audience` | non | Par défaut `flowlift-api` et `flowlift-mobile` |
+| `Storage__Provider` | non | `R2` en Production (défaut de `appsettings.Production.json`), `Local` sinon |
+| `Storage__R2__AccountId` | si R2 | Compte Cloudflare (API S3 : `https://<AccountId>.r2.cloudflarestorage.com`) |
+| `Storage__R2__BucketName` | si R2 | Bucket des photos |
+| `Storage__R2__AccessKeyId`, `Storage__R2__SecretAccessKey` | si R2 | Jeton d'API R2 (lecture/écriture sur le bucket) |
+| `Storage__R2__PublicBaseUrl` | si R2 | URL publique du bucket (domaine personnalisé), préfixe des URL d'images |
+| `Google__ClientIds__0`, `__1`, `__2` | non | Client IDs OAuth Android, iOS et web (sans eux, `/auth/google` refuse tout) |
+| `ForwardedHeaders__Enabled` | non | `true` derrière un reverse proxy |
+| `ForwardedHeaders__KnownProxies__0` ou `ForwardedHeaders__KnownNetworks__0` | si `Enabled` | Proxys de confiance (IP, ou réseau CIDR comme `10.0.0.0/8`) |
+| `ForwardedHeaders__ForwardLimit` | non | Nombre de proxys traversés (1 par défaut) |
+| `Limits__MaxRequestBodyBytes` | non | Taille maximale d'un corps de requête (1 Mo par défaut ; images : 5 Mo) |
+| `RefreshTokenPurge__Enabled` | non | Purge nocturne (3 h UTC) des refresh tokens expirés ou révoqués depuis plus de 7 jours |
+
+### Sécurité HTTP
+
+- **En-têtes** sur toutes les réponses : `nosniff`, `X-Frame-Options: DENY`, CSP `default-src 'none'`,
+  `Referrer-Policy: no-referrer`, et pas d'en-tête `Server`.
+- **HSTS** en Production.
+- **OpenAPI et Scalar** ne sont servis qu'en Development.
+- **Proxy** : derrière un reverse proxy, activer `ForwardedHeaders`. Sinon, toutes les requêtes semblent venir
+  du proxy et partagent la même limite de rate limiting.
+
+### Contrat d'API
+
+`docs/openapi.json` est régénéré à chaque build et versionné. La CI échoue s'il diffère du dépôt. Après une
+modification volontaire de l'API, il faut lancer `dotnet build` et committer le fichier. C'est ce document
+qui sert à générer le client TypeScript de l'appli.
 
 ## Conventions
 
