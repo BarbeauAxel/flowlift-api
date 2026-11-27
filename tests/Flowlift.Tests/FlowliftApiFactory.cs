@@ -1,4 +1,6 @@
+using System.Net.Http.Headers;
 using Flowlift.Api.Data;
+using Flowlift.Api.Features.Auth.Google;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -21,18 +23,31 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17")
         .Build();
 
+    /// <summary>Clé HS256 de test (64 octets) : la vraie clé vient des user-secrets.</summary>
+    public static readonly string JwtKey = Convert.ToBase64String(Enumerable.Range(1, 64).Select(i => (byte)i).ToArray());
+
     public FakeTimeProvider Time { get; } = new(FixedNow);
+
+    /// <summary>Validateur Google simulé : <see cref="FakeGoogleTokenValidator.Issue"/> fabrique un idToken accepté.</summary>
+    public FakeGoogleTokenValidator Google { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Flowlift", _postgres.GetConnectionString());
+        builder.UseSetting("Jwt:Key", JwtKey);
+        // Limites relevées en Testing : les tests qui les vérifient les rétablissent (voir WithAuthRateLimit).
+        builder.UseSetting("RateLimiting:AuthPermitLimit", "100000");
+        builder.UseSetting("RateLimiting:UsernameAvailabilityPermitLimit", "100000");
 
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton<IStartupFilter, ThrowingEndpointsStartupFilter>();
+            services.AddSingleton<IStartupFilter, AuthTestEndpointsStartupFilter>();
+            services.RemoveAll<IGoogleTokenValidator>();
+            services.AddSingleton<IGoogleTokenValidator>(Google);
         });
     }
 
@@ -57,6 +72,26 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
         options.UseFlowliftPostgres(_postgres.GetConnectionString())
             .AddInterceptors(new AuditInterceptor(time ?? Time));
         return new FlowliftDbContext(options.Options);
+    }
+
+    /// <summary>
+    /// Second hôte (même base) avec sa propre horloge, pour avancer le temps sans décaler les autres tests.
+    /// À libérer après usage.
+    /// </summary>
+    public WebApplicationFactory<Program> WithClock(TimeProvider clock) =>
+        WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton(clock);
+        }));
+
+    /// <summary>Client authentifié par un utilisateur fraîchement inscrit (rôle « user »).</summary>
+    public async Task<HttpClient> CreateAuthenticatedClientAsync()
+    {
+        var client = CreateClient();
+        var auth = await client.RegisterAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
+        return client;
     }
 
     public new async Task DisposeAsync()

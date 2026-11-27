@@ -24,7 +24,7 @@ public sealed class RequestIdTests(FlowliftApiFactory factory)
     [InlineData(ThrowingEndpointsStartupFilter.Prefix + "boom")]
     public async Task Error_response_carries_same_request_id_in_header_and_problem(string path)
     {
-        using var client = factory.CreateClient();
+        using var client = await factory.CreateAuthenticatedClientAsync();
 
         var response = await client.GetAsync(path);
 

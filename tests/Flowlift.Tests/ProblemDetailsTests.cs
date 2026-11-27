@@ -10,7 +10,7 @@ public sealed class ProblemDetailsTests(FlowliftApiFactory factory)
     [Fact]
     public async Task Unknown_route_returns_404_problem_details()
     {
-        using var client = factory.CreateClient();
+        using var client = await factory.CreateAuthenticatedClientAsync();
 
         var response = await client.GetAsync("/does-not-exist");
 
@@ -24,7 +24,7 @@ public sealed class ProblemDetailsTests(FlowliftApiFactory factory)
     [InlineData("forbidden", HttpStatusCode.Forbidden, "Accès refusé à cette séance.")]
     public async Task Business_exception_is_converted_to_problem_details(string kind, HttpStatusCode expected, string detail)
     {
-        using var client = factory.CreateClient();
+        using var client = await factory.CreateAuthenticatedClientAsync();
 
         var response = await client.GetAsync(ThrowingEndpointsStartupFilter.Prefix + kind);
 
@@ -35,7 +35,7 @@ public sealed class ProblemDetailsTests(FlowliftApiFactory factory)
     [Fact]
     public async Task Business_exception_code_is_exposed_as_extension()
     {
-        using var client = factory.CreateClient();
+        using var client = await factory.CreateAuthenticatedClientAsync();
 
         var response = await client.GetAsync(ThrowingEndpointsStartupFilter.Prefix + "not-found");
 
@@ -46,7 +46,7 @@ public sealed class ProblemDetailsTests(FlowliftApiFactory factory)
     [Fact]
     public async Task Unhandled_exception_returns_500_without_internal_details_outside_development()
     {
-        using var client = factory.CreateClient();
+        using var client = await factory.CreateAuthenticatedClientAsync();
 
         var response = await client.GetAsync(ThrowingEndpointsStartupFilter.Prefix + "boom");
 
@@ -58,7 +58,7 @@ public sealed class ProblemDetailsTests(FlowliftApiFactory factory)
     [Fact]
     public async Task Malformed_json_returns_400_problem_details()
     {
-        using var client = factory.CreateClient();
+        using var client = await factory.CreateAuthenticatedClientAsync();
         using var content = new StringContent("{ not json", System.Text.Encoding.UTF8, "application/json");
 
         var response = await client.PostAsync("/ping/echo", content);
