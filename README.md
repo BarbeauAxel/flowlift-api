@@ -132,8 +132,27 @@ Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas m
   supprimé depuis.
 - **Durée estimée** : moyenne de mes 3 dernières séances terminées du programme (`history`). Sinon, Σ séries ×
   (reps × 4 s + repos) (`targets`), avec 3 séries, 10 reps et 90 s de repos par défaut. Arrondie à la minute.
-- **`GET /workouts/next?date=AAAA-MM-JJ&utcOffsetMinutes=60`** : `date` est la date locale du téléphone ;
-  `utcOffsetMinutes` sert à savoir si une séance a été terminée « ce jour-là ».
+- **`GET /workouts/next`** : « aujourd'hui » est calculé dans le fuseau de l'utilisateur (`IUserClock`).
+
+## Séances
+
+- **Synchronisation** : `PUT /sessions/{id}` crée (201) ou remplace entièrement (200) une séance. L'appli
+  génère tous les id (séance, exercices de séance, séries). Les lignes gardent leur id ; les absentes sont
+  supprimées.
+- **Idempotence** : renvoyer le même corps n'écrit rien. Le service compare l'état demandé à l'état enregistré.
+  Ne jamais réassigner une valeur « équivalente » sous une autre forme (ex. une date non UTC).
+- **Règles** :
+  - un id de ligne déjà utilisé par une autre séance répond 409 `id_conflict` ;
+  - la séance d'un autre répond 404 ;
+  - un exercice supprimé est refusé dans une nouvelle séance, mais conservé s'il était déjà dans la séance.
+- **Bornes des valeurs** : poids 0 à 1000 kg, durée 0 à 86 400 s, distance 0 à 1 000 000 m.
+
+## Fuseau horaire
+
+`users.time_zone` contient un identifiant IANA (`Europe/Paris` par défaut), modifiable par `PATCH /me`.
+Toute notion de jour passe par `IUserClock.GetCalendarAsync()` (aujourd'hui, semaine lundi-dimanche, date
+locale d'un instant) : le calendrier, le résumé de la semaine et `/workouts/next`. Le serveur ne raisonne
+jamais en jours UTC.
 
 ## Fichiers
 
