@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using Flowlift.Api.Common.Auth;
 using Flowlift.Api.Common.Endpoints;
 using Flowlift.Api.Common.Errors;
 using Flowlift.Api.Common.Logging;
 using Flowlift.Api.Data;
 using Flowlift.Api.Data.Seed;
+using Flowlift.Api.Features.Auth;
 using FluentValidation;
 using Scalar.AspNetCore;
 
@@ -39,7 +41,16 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
     context.ProblemDetails.Extensions["requestId"] = http.TraceIdentifier;
 });
 builder.Services.AddExceptionHandler<AppExceptionHandler>();
-builder.Services.AddOpenApi();
+
+// Authentification JWT, autorisation (connexion exigée par défaut), rate limiting de /auth.
+builder.Services.AddFlowliftAuth();
+builder.Services.AddAuthFeature();
+
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer<BearerSecurityTransformer>();
+    options.AddOperationTransformer<BearerSecurityTransformer>();
+});
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<FlowliftDbContext>("database");
 
@@ -60,15 +71,18 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 
 app.UseMiddleware<RequestIdMiddleware>();
 app.UseExceptionHandler();
-app.UseStatusCodePages(); // 404, 405… sans corps → ProblemDetails
+app.UseStatusCodePages(); // 401, 403, 404, 405… sans corps → ProblemDetails
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapOpenApi().AllowAnonymous();
+    app.MapScalarApiReference().AllowAnonymous();
 }
 
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health").AllowAnonymous();
 app.MapEndpointGroups();
 
 app.Run();

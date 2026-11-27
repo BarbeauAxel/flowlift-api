@@ -20,3 +20,9 @@ public sealed class ConflictException(string message, string? code = null)
 
 public sealed class ForbiddenException(string message, string? code = null)
     : AppException(StatusCodes.Status403Forbidden, message, code);
+
+public sealed class BadRequestException(string message, string? code = null)
+    : AppException(StatusCodes.Status400BadRequest, message, code);
+
+public sealed class UnauthorizedException(string message, string? code = null)
+    : AppException(StatusCodes.Status401Unauthorized, message, code);

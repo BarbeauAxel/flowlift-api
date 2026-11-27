@@ -11,7 +11,7 @@ public sealed class PingEndpoints : IEndpointGroup
 {
     public void Map(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/ping").WithTags("Ping");
+        var group = app.MapGroup("/ping").WithTags("Ping").AllowAnonymous();
 
         group.MapGet("/", GetPing)
             .WithName("GetPing")
