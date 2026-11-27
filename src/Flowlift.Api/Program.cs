@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Flowlift.Api.Common.Endpoints;
 using Flowlift.Api.Data;
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
@@ -19,6 +20,9 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 // Horloge injectable : ne jamais appeler DateTime.UtcNow dans le code métier.
 builder.Services.AddSingleton(TimeProvider.System);
+
+// Tous les validateurs FluentValidation de l'assembly (utilisés par WithValidation<T>()).
+builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
