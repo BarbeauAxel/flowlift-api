@@ -1,13 +1,22 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Flowlift.Api.Data;
 
 /// <summary>
-/// Renseigne <see cref="Entity.CreatedAt"/> et <see cref="Entity.UpdatedAt"/> à partir de <see cref="TimeProvider"/>.
+/// Avant chaque SaveChanges :
+/// <list type="bullet">
+/// <item>renseigne <see cref="Entity.CreatedAt"/> et <see cref="Entity.UpdatedAt"/> à partir de <see cref="TimeProvider"/> ;</item>
+/// <item>
+/// ramène en UTC toutes les <see cref="DateTimeOffset"/> ajoutées ou modifiées : Npgsql refuse d'écrire un
+/// décalage non nul dans un timestamptz, et l'appli envoie l'heure locale (ex. « 2026-11-27T18:00:00+01:00 »).
+/// </item>
+/// </list>
 /// <para>
-/// Limites : ne s'applique qu'à SaveChanges (pas à ExecuteUpdate/ExecuteDelete ni au SQL brut), et une
-/// entité dont seule une collection N-N change (ex. ses libellés) reste « Unchanged » : UpdatedAt n'est pas modifié.
+/// Limites : ne s'applique qu'à SaveChanges (pas à ExecuteUpdate/ExecuteDelete, ni aux paramètres d'une requête
+/// LINQ, ni au SQL brut : y passer des valeurs déjà en UTC), et une entité dont seule une collection N-N change
+/// (ex. ses libellés) reste « Unchanged » : UpdatedAt n'est pas modifié.
 /// </para>
 /// </summary>
 public sealed class AuditInterceptor(TimeProvider time) : SaveChangesInterceptor
@@ -35,18 +44,41 @@ public sealed class AuditInterceptor(TimeProvider time) : SaveChangesInterceptor
         }
 
         var now = time.GetUtcNow();
-        foreach (var entry in context.ChangeTracker.Entries<Entity>())
+        foreach (var entry in context.ChangeTracker.Entries())
         {
-            switch (entry.State)
+            if (entry.State is not (EntityState.Added or EntityState.Modified))
             {
-                case EntityState.Added:
-                    entry.Entity.CreatedAt = now;
-                    entry.Entity.UpdatedAt = now;
-                    break;
-                case EntityState.Modified:
-                    entry.Entity.UpdatedAt = now;
-                    entry.Property(entity => entity.CreatedAt).IsModified = false;
-                    break;
+                continue;
+            }
+
+            NormalizeToUtc(entry);
+
+            if (entry.Entity is not Entity entity)
+            {
+                continue;
+            }
+
+            if (entry.State == EntityState.Added)
+            {
+                entity.CreatedAt = now;
+                entity.UpdatedAt = now;
+            }
+            else
+            {
+                entity.UpdatedAt = now;
+                entry.Property(nameof(Entity.CreatedAt)).IsModified = false;
+            }
+        }
+    }
+
+    /// <summary>Même instant, décalage ramené à zéro (ne marque pas la propriété modifiée si elle l'était déjà en UTC).</summary>
+    private static void NormalizeToUtc(EntityEntry entry)
+    {
+        foreach (var property in entry.Properties)
+        {
+            if (property.CurrentValue is DateTimeOffset { Offset.Ticks: not 0 } value)
+            {
+                property.CurrentValue = value.ToUniversalTime();
             }
         }
     }

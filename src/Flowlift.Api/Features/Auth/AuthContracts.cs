@@ -34,6 +34,7 @@ public static class AuthErrorCodes
     public const string InvalidCredentials = "invalid_credentials";
     public const string InvalidRefreshToken = "invalid_refresh_token";
     public const string TokenReused = "token_reused";
+    public const string RefreshInProgress = "refresh_in_progress";
     public const string InvalidGoogleToken = "invalid_google_token";
 }
 
@@ -61,6 +62,15 @@ public static partial class AuthRules
             .Matches(UsernamePattern())
             .WithMessage("Le pseudo ne peut contenir que des lettres, des chiffres, « . » et « _ », sans « . » ni « _ » au début ou à la fin.");
 
+    /// <summary>8 à 128 caractères, au moins une lettre et un chiffre.</summary>
+    public static IRuleBuilderOptions<T, string> ValidPassword<T>(this IRuleBuilderInitial<T, string> rule) =>
+        rule
+            .Cascade(CascadeMode.Stop) // pas de Must() sur un mot de passe absent (null)
+            .NotEmpty()
+            .Length(PasswordMinLength, PasswordMaxLength)
+            .Must(password => password.Any(char.IsLetter) && password.Any(char.IsDigit))
+            .WithMessage("Le mot de passe doit contenir au moins une lettre et un chiffre.");
+
     public static IRuleBuilderOptions<T, string> ValidEmail<T>(this IRuleBuilder<T, string> rule) =>
         rule.NotEmpty().MaximumLength(User.EmailMaxLength).EmailAddress();
 }
@@ -71,12 +81,7 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
     {
         RuleFor(request => request.Email).ValidEmail();
         RuleFor(request => request.Username).ValidUsername();
-        RuleFor(request => request.Password)
-            .Cascade(CascadeMode.Stop) // pas de Must() sur un mot de passe absent (null)
-            .NotEmpty()
-            .Length(AuthRules.PasswordMinLength, AuthRules.PasswordMaxLength)
-            .Must(password => password.Any(char.IsLetter) && password.Any(char.IsDigit))
-            .WithMessage("Le mot de passe doit contenir au moins une lettre et un chiffre.");
+        RuleFor(request => request.Password).ValidPassword();
     }
 }
 

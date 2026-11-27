@@ -1,3 +1,4 @@
+using Flowlift.Api.Common.Auth;
 using Flowlift.Api.Common.Errors;
 using Flowlift.Api.Data;
 using Flowlift.Api.Data.Seed;
@@ -5,7 +6,7 @@ using Flowlift.Api.Features.Auth.Google;
 using Flowlift.Api.Features.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
+using Microsoft.Extensions.Options;
 
 namespace Flowlift.Api.Features.Auth;
 
@@ -14,6 +15,7 @@ public sealed partial class AuthService(
     TokenService tokens,
     IPasswordHasher<User> passwordHasher,
     IGoogleTokenValidator googleValidator,
+    IOptions<JwtOptions> jwtOptions,
     TimeProvider time,
     ILogger<AuthService> logger)
 {
@@ -21,7 +23,7 @@ public sealed partial class AuthService(
 
     // Noms des index uniques de la table users (voir docs/sql/initial.sql).
     private const string EmailIndex = "ix_users_email";
-    private const string UsernameIndex = "ix_users_username_lower";
+    public const string UsernameIndex = "ix_users_username_lower";
     private const string FriendCodeIndex = "ix_users_friend_code";
 
     /// <summary>Hash de référence vérifié quand l'utilisateur n'existe pas, pour un temps de réponse comparable.</summary>
@@ -52,22 +54,16 @@ public sealed partial class AuthService(
             .Include(candidate => candidate.Roles)
             .SingleOrDefaultAsync(candidate => candidate.Email == email, cancellationToken);
 
-        if (user?.PasswordHash is null)
+        if (user is null)
         {
-            // E-mail inconnu ou compte Google sans mot de passe : même coût qu'une vraie vérification.
+            // E-mail inconnu : même coût qu'une vraie vérification.
             passwordHasher.VerifyHashedPassword(new User(), DummyPasswordHash(), request.Password);
             throw InvalidCredentials();
         }
 
-        var result = passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
-        if (result == PasswordVerificationResult.Failed)
+        if (!VerifyPassword(user, request.Password))
         {
             throw InvalidCredentials();
-        }
-
-        if (result == PasswordVerificationResult.SuccessRehashNeeded)
-        {
-            user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
         }
 
         return await IssueTokensAsync(user, cancellationToken);
@@ -75,7 +71,8 @@ public sealed partial class AuthService(
 
     /// <summary>
     /// Rotation : le token présenté est révoqué et remplacé. Un token déjà remplacé qui revient signale un vol :
-    /// tous les refresh tokens actifs de l'utilisateur sont révoqués.
+    /// tous les refresh tokens actifs de l'utilisateur sont révoqués. Exception : s'il a été remplacé il y a
+    /// moins de Jwt:RefreshReuseGraceSeconds, c'est un refresh concurrent de l'appli → 409, rien n'est révoqué.
     /// </summary>
     public async Task<AuthResponse> RefreshAsync(RefreshRequest request, CancellationToken cancellationToken)
     {
@@ -91,7 +88,13 @@ public sealed partial class AuthService(
         {
             if (token.ReplacedByTokenId is not null)
             {
+                if (IsWithinReuseGrace(token, now))
+                {
+                    throw RefreshInProgress();
+                }
+
                 await RevokeAllAsync(token.UserId, cancellationToken);
+                LogTokenReused(token.UserId);
                 throw TokenReused();
             }
 
@@ -109,7 +112,7 @@ public sealed partial class AuthService(
         await db.SaveChangesAsync(cancellationToken);
 
         // Révocation conditionnelle : si deux requêtes présentent le même token en même temps,
-        // une seule gagne ; l'autre est traitée comme une réutilisation.
+        // une seule gagne ; l'autre reçoit 409 refresh_in_progress (le token vient d'être remplacé).
         var revoked = await db.RefreshTokens
             .Where(candidate => candidate.Id == token.Id && candidate.RevokedAt == null)
             .ExecuteUpdateAsync(setters => setters
@@ -120,9 +123,7 @@ public sealed partial class AuthService(
         if (revoked == 0)
         {
             await transaction.RollbackAsync(cancellationToken);
-            db.ChangeTracker.Clear();
-            await RevokeAllAsync(token.UserId, cancellationToken);
-            throw TokenReused();
+            throw RefreshInProgress();
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -143,9 +144,18 @@ public sealed partial class AuthService(
             token.RevokedAt = time.GetUtcNow();
             await db.SaveChangesAsync(cancellationToken);
         }
-        else if (token.ReplacedByTokenId is not null)
+        else if (token.ReplacedByTokenId is { } replacementId)
         {
-            await RevokeAllAsync(token.UserId, cancellationToken);
+            if (IsWithinReuseGrace(token, time.GetUtcNow()))
+            {
+                // Déconnexion pendant un refresh concurrent : c'est le remplaçant qui est en usage.
+                await RevokeAsync(replacementId, cancellationToken);
+            }
+            else
+            {
+                await RevokeAllAsync(token.UserId, cancellationToken);
+                LogTokenReused(token.UserId);
+            }
         }
     }
 
@@ -211,7 +221,7 @@ public sealed partial class AuthService(
                 await db.SaveChangesAsync(cancellationToken);
                 return BuildResponse(user, value, refreshToken.ExpiresAt);
             }
-            catch (DbUpdateException exception) when (UniqueViolation(exception) is { } constraint)
+            catch (DbUpdateException exception) when (exception.UniqueViolationConstraint() is { } constraint)
             {
                 switch (constraint)
                 {
@@ -229,8 +239,37 @@ public sealed partial class AuthService(
         }
     }
 
-    /// <summary>Ajoute un refresh token, enregistre (avec les changements en attente) et construit la réponse.</summary>
-    private async Task<AuthResponse> IssueTokensAsync(User user, CancellationToken cancellationToken)
+    /// <summary>
+    /// Vérifie le mot de passe (false pour un compte sans mot de passe, avec le même coût) et met à jour le
+    /// hash si l'algorithme est périmé (enregistré au prochain SaveChanges).
+    /// </summary>
+    public bool VerifyPassword(User user, string? password)
+    {
+        if (string.IsNullOrEmpty(password))
+        {
+            return false;
+        }
+
+        if (user.PasswordHash is null)
+        {
+            passwordHasher.VerifyHashedPassword(user, DummyPasswordHash(), password);
+            return false;
+        }
+
+        var result = passwordHasher.VerifyHashedPassword(user, user.PasswordHash, password);
+        if (result == PasswordVerificationResult.SuccessRehashNeeded)
+        {
+            user.PasswordHash = passwordHasher.HashPassword(user, password);
+        }
+
+        return result != PasswordVerificationResult.Failed;
+    }
+
+    /// <summary>
+    /// Ajoute un refresh token, enregistre (avec les changements en attente) et construit la réponse.
+    /// <paramref name="user"/> doit avoir ses rôles chargés.
+    /// </summary>
+    public async Task<AuthResponse> IssueTokensAsync(User user, CancellationToken cancellationToken)
     {
         var (refreshToken, value) = tokens.CreateRefreshToken(user.Id);
         db.RefreshTokens.Add(refreshToken);
@@ -258,16 +297,30 @@ public sealed partial class AuthService(
         return query.SingleOrDefaultAsync(token => token.TokenHash == hash, cancellationToken);
     }
 
-    private async Task RevokeAllAsync(Guid userId, CancellationToken cancellationToken)
+    /// <summary>Révoque tous les refresh tokens actifs de l'utilisateur (ExecuteUpdate, sans SaveChanges).</summary>
+    public Task<int> RevokeAllAsync(Guid userId, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var revoked = await db.RefreshTokens
+        return db.RefreshTokens
             .Where(token => token.UserId == userId && token.RevokedAt == null)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(token => token.RevokedAt, now)
                 .SetProperty(token => token.UpdatedAt, now), cancellationToken);
-        LogTokenReused(userId, revoked);
     }
+
+    private Task<int> RevokeAsync(Guid tokenId, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        return db.RefreshTokens
+            .Where(token => token.Id == tokenId && token.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(token => token.RevokedAt, now)
+                .SetProperty(token => token.UpdatedAt, now), cancellationToken);
+    }
+
+    private bool IsWithinReuseGrace(RefreshToken token, DateTimeOffset now) =>
+        token.RevokedAt is { } revokedAt
+        && now - revokedAt < TimeSpan.FromSeconds(jwtOptions.Value.RefreshReuseGraceSeconds);
 
     private Task<bool> IsEmailTakenAsync(string email, CancellationToken cancellationToken) =>
         db.Users.AnyAsync(user => user.Email == email, cancellationToken);
@@ -283,28 +336,26 @@ public sealed partial class AuthService(
     private string DummyPasswordHash() =>
         s_dummyPasswordHash ??= passwordHasher.HashPassword(new User(), Guid.NewGuid().ToString());
 
-    private static string? UniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } postgres
-            ? postgres.ConstraintName
-            : null;
-
     private static ConflictException EmailTaken() =>
         new("Un compte existe déjà avec cet e-mail.", AuthErrorCodes.EmailTaken);
 
-    private static ConflictException UsernameTaken() =>
+    public static ConflictException UsernameTaken() =>
         new("Ce pseudo est déjà pris.", AuthErrorCodes.UsernameTaken);
 
-    private static UnauthorizedException InvalidCredentials() =>
+    public static UnauthorizedException InvalidCredentials() =>
         new("E-mail ou mot de passe incorrect.", AuthErrorCodes.InvalidCredentials);
 
     private static UnauthorizedException InvalidRefreshToken() =>
         new("Session expirée : reconnectez-vous.", AuthErrorCodes.InvalidRefreshToken);
 
+    private static ConflictException RefreshInProgress() =>
+        new("Session en cours de renouvellement : réessayez avec le nouveau refresh token.", AuthErrorCodes.RefreshInProgress);
+
     private static UnauthorizedException TokenReused() =>
         new("Session révoquée par sécurité : reconnectez-vous.", AuthErrorCodes.TokenReused);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Refresh token réutilisé pour l'utilisateur {UserId} : {Count} token(s) révoqué(s)")]
-    private partial void LogTokenReused(Guid userId, int count);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Refresh token réutilisé pour l'utilisateur {UserId} : toutes ses sessions sont révoquées")]
+    private partial void LogTokenReused(Guid userId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Compte {UserId} lié à un compte Google")]
     private partial void LogGoogleLinked(Guid userId);

@@ -25,6 +25,13 @@ public sealed class JwtOptions
     [Range(1, 365)]
     public int RefreshTokenDays { get; set; } = 30;
 
+    /// <summary>
+    /// Délai pendant lequel un refresh token qui vient d'être remplacé n'est pas considéré comme volé :
+    /// deux requêtes parallèles de l'appli peuvent présenter le même token. Réponse 409 refresh_in_progress.
+    /// </summary>
+    [Range(0, 300)]
+    public int RefreshReuseGraceSeconds { get; set; } = 30;
+
     public SymmetricSecurityKey GetSigningKey() => new(Convert.FromBase64String(Key));
 }
 

@@ -30,13 +30,38 @@ public sealed class RefreshTokenTests(FlowliftApiFactory factory)
     }
 
     [Fact]
-    public async Task Reusing_a_rotated_token_revokes_every_session_of_the_user()
+    public async Task Token_replaced_10_seconds_ago_returns_409_refresh_in_progress_and_revokes_nothing()
     {
-        using var client = factory.CreateClient();
+        var clock = new FakeTimeProvider(FlowliftApiFactory.FixedNow);
+        await using var host = factory.WithClock(clock);
+        using var client = host.CreateClient();
+        var registered = await client.RegisterAsync();
+        var rotated = await (await client.PostRefreshAsync(registered.RefreshToken)).ReadAuthAsync();
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        var concurrent = await client.PostRefreshAsync(registered.RefreshToken);
+
+        await concurrent.AssertProblemAsync(HttpStatusCode.Conflict, AuthErrorCodes.RefreshInProgress);
+        await using (var db = factory.CreateDbContext())
+        {
+            Assert.True(await db.RefreshTokens.AnyAsync(t => t.UserId == registered.User.Id && t.RevokedAt == null));
+        }
+
+        // L'appli réessaie avec le nouveau token : il fonctionne toujours.
+        await (await client.PostRefreshAsync(rotated.RefreshToken)).ReadAuthAsync();
+    }
+
+    [Fact]
+    public async Task Reusing_a_token_replaced_31_seconds_ago_revokes_every_session_of_the_user()
+    {
+        var clock = new FakeTimeProvider(FlowliftApiFactory.FixedNow);
+        await using var host = factory.WithClock(clock);
+        using var client = host.CreateClient();
         var registered = await client.RegisterAsync();
         var otherDevice = await (await client.PostLoginAsync(registered.User.Email)).ReadAuthAsync();
         var rotated = await (await client.PostRefreshAsync(registered.RefreshToken)).ReadAuthAsync();
 
+        clock.Advance(TimeSpan.FromSeconds(31));
         var reuse = await client.PostRefreshAsync(registered.RefreshToken);
 
         await reuse.AssertProblemAsync(HttpStatusCode.Unauthorized, AuthErrorCodes.TokenReused);

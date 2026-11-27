@@ -38,6 +38,31 @@ public sealed class AuditInterceptorTests(FlowliftApiFactory factory)
     }
 
     [Fact]
+    public async Task DateTimeOffset_with_offset_is_normalized_to_utc_on_insert_and_update()
+    {
+        var paris = TimeSpan.FromHours(1);
+        var user = TestData.User();
+        var session = TestData.Session(user.Id, new DateTimeOffset(2026, 11, 27, 18, 0, 0, paris));
+
+        await using (var db = factory.CreateDbContext())
+        {
+            db.AddRange(user, session);
+            await db.SaveChangesAsync(); // Npgsql refuserait l'offset +01:00
+            Assert.Equal(TimeSpan.Zero, session.StartedAt.Offset);
+
+            session.EndedAt = new DateTimeOffset(2026, 11, 27, 19, 30, 0, paris); // propriété nullable, en modification
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = factory.CreateDbContext())
+        {
+            var reloaded = await db.WorkoutSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id);
+            Assert.Equal(new DateTimeOffset(2026, 11, 27, 17, 0, 0, TimeSpan.Zero), reloaded.StartedAt);
+            Assert.Equal(new DateTimeOffset(2026, 11, 27, 18, 30, 0, TimeSpan.Zero), reloaded.EndedAt);
+        }
+    }
+
+    [Fact]
     public void New_entities_get_a_version_7_guid_generated_client_side()
     {
         var user = TestData.User();

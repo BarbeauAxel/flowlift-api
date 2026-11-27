@@ -20,6 +20,7 @@ public sealed class RegisterTests(FlowliftApiFactory factory)
         var response = await client.PostRegisterAsync($"  Max.{suffix}@Example.COM ", $"Max.{suffix}");
 
         var auth = await response.ReadAuthAsync(HttpStatusCode.Created);
+        Assert.Equal("/me", response.Headers.Location?.OriginalString);
         Assert.Equal($"max.{suffix}@example.com", auth.User.Email);
         Assert.Equal($"Max.{suffix}", auth.User.Username); // casse saisie conservée
         Assert.Equal(FlowliftApiFactory.FixedNow.AddMinutes(15), auth.AccessTokenExpiresAt);

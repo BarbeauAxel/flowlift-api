@@ -56,7 +56,7 @@ public sealed class AuthEndpoints : IEndpointGroup
     }
 
     private static async Task<Created<AuthResponse>> Register(RegisterRequest request, AuthService auth, CancellationToken cancellationToken) =>
-        TypedResults.Created((string?)null, await auth.RegisterAsync(request, cancellationToken));
+        TypedResults.Created("/me", await auth.RegisterAsync(request, cancellationToken));
 
     private static async Task<Ok<UsernameAvailabilityResponse>> IsUsernameAvailable(
         [AsParameters] UsernameAvailabilityRequest request, AuthService auth, CancellationToken cancellationToken) =>
