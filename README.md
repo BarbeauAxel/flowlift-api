@@ -31,8 +31,10 @@ $b = New-Object byte[] 64; [Security.Cryptography.RandomNumberGenerator]::Create
 | Lancer l'API | `dotnet run --project src/Flowlift.Api` → http://localhost:5080/scalar |
 | Santé | `GET http://localhost:5080/health` |
 | Tests (Docker requis) | `dotnet test` |
-| Nouvelle migration | `dotnet ef migrations add <Nom> --project src/Flowlift.Api` |
+| Nouvelle migration | `dotnet ef migrations add <Nom> --project src/Flowlift.Api --output-dir Data/Migrations` |
 | Appliquer les migrations | `dotnet ef database update --project src/Flowlift.Api` |
+| Script SQL de relecture | `dotnet ef migrations script --project src/Flowlift.Api -o docs/sql/initial.sql` |
+| Seed (hors Development) | `dotnet run --project src/Flowlift.Api -- seed` |
 | Adminer | http://localhost:8081 (serveur `postgres`, user/mdp/base `flowlift`) |
 
 ## Structure
@@ -46,6 +48,25 @@ tests/Flowlift.Tests/  # xUnit + WebApplicationFactory + Testcontainers
 ```
 
 Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas monter en 11.x tant que le projet cible net10.0.
+
+## Base de données
+
+- **Schéma** : relire [docs/sql/initial.sql](docs/sql/initial.sql). Tables et colonnes en snake_case.
+- **Clés** : Guid v7 générés côté C# (`Entity.Id`), jamais par la base. L'appli mobile fournit les Id
+  des séances créées hors ligne.
+- **Audit** : `CreatedAt` / `UpdatedAt` sont remplis par `AuditInterceptor` (via `TimeProvider`) lors de
+  `SaveChanges`. Ils ne le sont pas par `ExecuteUpdate`/`ExecuteDelete`.
+- **Index ajoutés à la main** dans la migration `Initial` (EF ne sait pas les exprimer) :
+  `ix_users_username_lower` (username unique sans tenir compte de la casse) et
+  `ix_tags_created_by_user_id_label_lower` (`NULLS NOT DISTINCT`). Rechercher un pseudo avec
+  `u.Username.ToLower() == x.ToLower()` pour utiliser l'index.
+- **Suppression logique** de `Exercise` et `Workout` (`DeletedAt`, filtre nommé `QueryFilters.SoftDelete`).
+  ⚠️ Pour charger l'historique (séances passées, lignes de programme), utiliser
+  `IgnoreQueryFilters([QueryFilters.SoftDelete])`. Sinon, les exercices supprimés disparaissent de la séance
+  et `WorkoutSession.Workout` vaut `null` (comportement verrouillé par `SoftDeleteTests`).
+- **Seed** : données de référence dans `Data/Seed/SeedData.cs`, avec des Id fixes à ne jamais renuméroter. Il s'exécute
+  au démarrage en Development et Testing ; il est idempotent (upsert par Id). Il échoue si des migrations
+  sont en attente.
 
 ## Conventions
 
