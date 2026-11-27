@@ -46,3 +46,23 @@ tests/Flowlift.Tests/  # xUnit + WebApplicationFactory + Testcontainers
 ```
 
 Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas monter en 11.x tant que le projet cible net10.0.
+
+## Conventions
+
+- **Endpoints** : une classe par fonctionnalité qui implémente `IEndpointGroup`
+  (`Features/<Nom>/<Nom>Endpoints.cs`), avec `app.MapGroup("/xxx").WithTags("Xxx")`.
+  Elle est découverte automatiquement au démarrage, rien à enregistrer. Exemple : `Features/Ping`.
+- **Validation** : un `AbstractValidator<TRequest>` à côté de la requête, et `.WithValidation<TRequest>()`
+  sur l'endpoint → 400 ValidationProblem avec erreurs par champ (camelCase, messages en français).
+- **Erreurs** : lever `NotFoundException`, `ConflictException` ou `ForbiddenException`
+  (message renvoyé au client dans `detail`, `code` optionnel pour le front). Tout le reste devient un 500 sans détail hors développement.
+  Toutes les réponses d'erreur sont des ProblemDetails avec `requestId`.
+- **Temps** : injecter `TimeProvider`, jamais `DateTime.UtcNow` / `DateTimeOffset.UtcNow`.
+  Les tests utilisent un `FakeTimeProvider` figé (`FlowliftApiFactory.FixedNow`).
+- **Pagination** : `[AsParameters] PagedRequest` + `.WithValidation<PagedRequest>()`, puis
+  `query.OrderBy(...).ToPagedResponseAsync(paging, ct)`.
+- **JSON** : camelCase, enums en texte.
+- **Logs** : console JSON hors développement ; chaque ligne d'une requête porte son `RequestId`,
+  également renvoyé dans l'en-tête `X-Request-Id`.
+- **Tests d'intégration** : `[Collection(IntegrationCollection.Name)]` et injection de `FlowliftApiFactory`
+  (une API et un PostgreSQL partagés pour toute la suite).
