@@ -25,3 +25,7 @@ csharp_style_var_for_built_in_types = true:suggestion
 csharp_style_var_when_type_is_apparent = true:suggestion
 csharp_style_prefer_primary_constructors = true:suggestion
 dotnet_style_require_accessibility_modifiers = for_non_interface_members:suggestion
+
+# Migrations EF générées : pas d'analyse de style
+[src/**/Data/Migrations/*.cs]
+generated_code = true
