@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Serialization;
 using Flowlift.Api.Common.Endpoints;
 using Flowlift.Api.Common.Errors;
+using Flowlift.Api.Common.Logging;
 using Flowlift.Api.Data;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -30,7 +31,11 @@ ValidatorOptions.Global.LanguageManager.Culture = CultureInfo.GetCultureInfo("fr
 
 // Toutes les erreurs sortent en ProblemDetails (RFC 9457) : exceptions, 404 de routes, validation.
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
-    context.ProblemDetails.Instance ??= $"{context.HttpContext.Request.Method} {context.HttpContext.Request.Path}");
+{
+    var http = context.HttpContext;
+    context.ProblemDetails.Instance ??= $"{http.Request.Method} {http.Request.Path}";
+    context.ProblemDetails.Extensions["requestId"] = http.TraceIdentifier;
+});
 builder.Services.AddExceptionHandler<AppExceptionHandler>();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks()
@@ -38,6 +43,7 @@ builder.Services.AddHealthChecks()
 
 var app = builder.Build();
 
+app.UseMiddleware<RequestIdMiddleware>();
 app.UseExceptionHandler();
 app.UseStatusCodePages(); // 404, 405… sans corps → ProblemDetails
 
