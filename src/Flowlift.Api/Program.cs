@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Flowlift.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
@@ -10,6 +11,13 @@ var connectionString = builder.Configuration.GetConnectionString("Flowlift")
 builder.Services.AddDbContext<FlowliftDbContext>(options => options
     .UseNpgsql(connectionString)
     .UseSnakeCaseNamingConvention());
+
+// JSON : camelCase (défaut web) + enums en texte.
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+// Horloge injectable : ne jamais appeler DateTime.UtcNow dans le code métier.
+builder.Services.AddSingleton(TimeProvider.System);
 
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
