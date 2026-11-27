@@ -8,6 +8,17 @@
     <UserSecretsId>f0c1d61e-2d25-4965-b7a0-5af46db70c89</UserSecretsId>
   </PropertyGroup>
 
+  <!--
+    Contrat d'API : docs/openapi.json est régénéré à chaque build (Microsoft.Extensions.ApiDescription.Server)
+    et versionné. La CI échoue s'il diffère du dépôt : un changement de contrat est toujours volontaire.
+  -->
+  <PropertyGroup>
+    <OpenApiGenerateDocuments>true</OpenApiGenerateDocuments>
+    <OpenApiGenerateDocumentsOnBuild>true</OpenApiGenerateDocumentsOnBuild>
+    <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)/../../docs</OpenApiDocumentsDirectory>
+    <OpenApiGenerateDocumentsOptions>--file-name openapi</OpenApiGenerateDocumentsOptions>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- Microsoft / EF Core : verrouillés en 10.x (.NET 11 est sorti, pas compatible net10.0) -->
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.*" />
@@ -17,14 +28,20 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" Version="10.*">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.*" />
     <!-- Providers alignés sur EF Core 10 -->
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.*" />
     <PackageReference Include="EFCore.NamingConventions" Version="10.*" />
     <!-- Tiers -->
     <PackageReference Include="FluentValidation" Version="12.*" />
-    <PackageReference Include="Google.Apis.Auth" Version="1.*" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.*" />
+    <PackageReference Include="Google.Apis.Auth" Version="1.*" />
+    <!-- Cloudflare R2 (compatible S3) -->
+    <PackageReference Include="AWSSDK.S3" Version="4.*" />
     <PackageReference Include="Scalar.AspNetCore" Version="3.*" />
     <!-- Traitement d'images (MIT). Binaires natifs Linux sans dépendance système : CI et Docker. -->
     <PackageReference Include="SkiaSharp" Version="4.*" />

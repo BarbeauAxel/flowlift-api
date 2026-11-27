@@ -20,10 +20,23 @@ public interface IFileStorage
     string GetPublicUrl(string path);
 }
 
+public enum StorageProvider
+{
+    /// <summary>Disque local (développement, tests, docker compose).</summary>
+    Local,
+
+    /// <summary>Cloudflare R2 (production).</summary>
+    R2,
+}
+
 /// <summary>Section « Storage ».</summary>
 public sealed class FileStorageOptions
 {
     public const string SectionName = "Storage";
+
+    public StorageProvider Provider { get; set; } = StorageProvider.Local;
+
+    public R2StorageOptions R2 { get; set; } = new();
 
     /// <summary>Dossier des fichiers, relatif à la racine du contenu s'il n'est pas absolu.</summary>
     public string LocalPath { get; set; } = "storage";
@@ -32,8 +45,8 @@ public sealed class FileStorageOptions
     public string PublicBaseUrl { get; set; } = "/files";
 }
 
-/// <summary>Stockage sur disque, pour le développement et les tests.</summary>
-public sealed class LocalFileStorage(IOptions<FileStorageOptions> options, IHostEnvironment environment, TimeProvider time) : IFileStorage
+/// <summary>Clés des fichiers : « aaaa/mm/&lt;guid v7&gt;.ext », communes à tous les stockages.</summary>
+public static class FileKeys
 {
     private static readonly Dictionary<string, string> Extensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -42,12 +55,18 @@ public sealed class LocalFileStorage(IOptions<FileStorageOptions> options, IHost
         ["image/webp"] = ".webp",
     };
 
+    public static string Create(string contentType, TimeProvider time) =>
+        $"{time.GetUtcNow():yyyy/MM}/{Guid.CreateVersion7():N}{Extensions.GetValueOrDefault(contentType, ".bin")}";
+}
+
+/// <summary>Stockage sur disque, pour le développement et les tests.</summary>
+public sealed class LocalFileStorage(IOptions<FileStorageOptions> options, IHostEnvironment environment, TimeProvider time) : IFileStorage
+{
     public string RootPath { get; } = Path.GetFullPath(Path.Combine(environment.ContentRootPath, options.Value.LocalPath));
 
     public async Task<string> SaveAsync(Stream content, string contentType, CancellationToken cancellationToken = default)
     {
-        var extension = Extensions.GetValueOrDefault(contentType, ".bin");
-        var relativePath = $"{time.GetUtcNow():yyyy/MM}/{Guid.CreateVersion7():N}{extension}";
+        var relativePath = FileKeys.Create(contentType, time);
         var fullPath = Resolve(relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 
@@ -81,15 +100,26 @@ public static class FileStorageExtensions
 {
     public static IServiceCollection AddFileStorage(this IServiceCollection services)
     {
-        services.AddOptions<FileStorageOptions>().BindConfiguration(FileStorageOptions.SectionName);
+        services.AddOptions<FileStorageOptions>()
+            .BindConfiguration(FileStorageOptions.SectionName)
+            .Validate(
+                options => options.Provider != StorageProvider.R2 || options.R2.MissingSettings().Count == 0,
+                "Storage:Provider vaut R2 mais la configuration Storage:R2 est incomplète.")
+            .ValidateOnStart();
         services.AddSingleton<LocalFileStorage>();
-        services.AddSingleton<IFileStorage>(provider => provider.GetRequiredService<LocalFileStorage>());
+        services.AddSingleton<R2FileStorage>();
+
+        // Choix par configuration (Storage:Provider) : le code métier ne dépend que de IFileStorage.
+        services.AddSingleton<IFileStorage>(provider =>
+            provider.GetRequiredService<IOptions<FileStorageOptions>>().Value.Provider == StorageProvider.R2
+                ? provider.GetRequiredService<R2FileStorage>()
+                : provider.GetRequiredService<LocalFileStorage>());
         services.AddSingleton<IImageProcessor, SkiaImageProcessor>();
         services.AddScoped<ImageUploads>();
         return services;
     }
 
-    /// <summary>Sert les fichiers locaux sous <see cref="FileStorageOptions.PublicBaseUrl"/> (Development uniquement).</summary>
+    /// <summary>Sert les fichiers locaux sous <see cref="FileStorageOptions.PublicBaseUrl"/> (stockage Local uniquement).</summary>
     public static IApplicationBuilder UseLocalFileStorage(this IApplicationBuilder app)
     {
         var storage = app.ApplicationServices.GetRequiredService<LocalFileStorage>();
@@ -99,7 +129,10 @@ public static class FileStorageExtensions
         return app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = new PhysicalFileProvider(storage.RootPath),
-            RequestPath = options.PublicBaseUrl.TrimEnd('/'),
+            // PublicBaseUrl peut être absolue (« http://localhost:8080/files ») : seul son chemin sert de route.
+            RequestPath = (Uri.TryCreate(options.PublicBaseUrl, UriKind.Absolute, out var absolute)
+                ? absolute.AbsolutePath
+                : options.PublicBaseUrl).TrimEnd('/'),
         });
     }
 }

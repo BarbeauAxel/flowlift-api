@@ -86,6 +86,10 @@ public static class AuthFeatureExtensions
         services.AddScoped<TokenService>();
         services.AddScoped<AuthService>();
 
+        services.AddOptions<RefreshTokenPurgeOptions>().BindConfiguration(RefreshTokenPurgeOptions.SectionName);
+        services.AddScoped<RefreshTokenPurger>();
+        services.AddHostedService<RefreshTokenPurgeService>();
+
         services.AddOptions<GoogleOptions>().BindConfiguration(GoogleOptions.SectionName);
         services.AddSingleton<IGoogleTokenValidator, GoogleTokenValidator>();
         return services;

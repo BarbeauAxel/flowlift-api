@@ -99,6 +99,7 @@ public sealed class SessionSyncService(FlowliftDbContext db, ICurrentUser curren
             {
                 line = new SessionExercise { Id = wanted.Id, WorkoutSessionId = session.Id };
                 session.Exercises.Add(line);
+                db.SessionExercises.Add(line); // suivie tout de suite : une série peut y être déplacée
             }
 
             line.ExerciseId = wanted.ExerciseId;
@@ -115,16 +116,18 @@ public sealed class SessionSyncService(FlowliftDbContext db, ICurrentUser curren
                 {
                     if (set.SessionExerciseId != line.Id)
                     {
-                        // Série déplacée vers un autre exercice de la séance : retrait puis ajout avant DetectChanges,
-                        // la série n'est donc jamais orpheline.
-                        existingLines[set.SessionExerciseId].Sets.Remove(set);
-                        line.Sets.Add(set);
+                        // Série déplacée vers un autre exercice de la séance. Par la clé étrangère (et non par les
+                        // listes) : EF met à jour les deux collections immédiatement. Avec des listes modifiées, le
+                        // résultat dépendrait de l'ordre de DetectChanges, et la série pourrait être supprimée en
+                        // cascade avec son ancien exercice.
+                        db.Entry(set).Property(candidate => candidate.SessionExerciseId).CurrentValue = line.Id;
                     }
                 }
                 else
                 {
-                    set = new Set { Id = wantedSet.Id };
+                    set = new Set { Id = wantedSet.Id, SessionExerciseId = line.Id };
                     line.Sets.Add(set);
+                    db.Sets.Add(set);
                 }
 
                 set.Order = setIndex + 1;
@@ -134,16 +137,17 @@ public sealed class SessionSyncService(FlowliftDbContext db, ICurrentUser curren
             }
         }
 
+        // Suppressions explicites, une fois tous les déplacements faits.
         foreach (var line in session.Exercises.ToList())
         {
             foreach (var set in line.Sets.Where(set => !keptSetIds.Contains(set.Id)).ToList())
             {
-                line.Sets.Remove(set); // orpheline → supprimée
+                db.Sets.Remove(set);
             }
 
             if (!keptLineIds.Contains(line.Id))
             {
-                session.Exercises.Remove(line); // supprimée avec ses séries restantes
+                db.SessionExercises.Remove(line); // ses séries restantes ont été supprimées ci-dessus
             }
         }
     }

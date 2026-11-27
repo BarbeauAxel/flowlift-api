@@ -44,6 +44,8 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
         builder.UseSetting("ConnectionStrings:Flowlift", _postgres.GetConnectionString());
         builder.UseSetting("Jwt:Key", JwtKey);
         builder.UseSetting("Storage:LocalPath", StoragePath);
+        // Purge nocturne désactivée : une horloge de test avancée de plusieurs jours la déclencherait en arrière-plan.
+        builder.UseSetting("RefreshTokenPurge:Enabled", "false");
         // Limites relevées en Testing : les tests qui les vérifient les rétablissent (voir WithAuthRateLimit).
         builder.UseSetting("RateLimiting:AuthPermitLimit", "100000");
         builder.UseSetting("RateLimiting:UsernameAvailabilityPermitLimit", "100000");
