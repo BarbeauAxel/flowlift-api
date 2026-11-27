@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Flowlift.Api.Common.Endpoints;
 using Flowlift.Api.Common.Errors;
@@ -23,7 +24,9 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddSingleton(TimeProvider.System);
 
 // Tous les validateurs FluentValidation de l'assembly (utilisés par WithValidation<T>()).
+// Messages en français quelle que soit la culture du serveur (sinon : français en local, anglais en CI/prod).
 builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+ValidatorOptions.Global.LanguageManager.Culture = CultureInfo.GetCultureInfo("fr");
 
 // Toutes les erreurs sortent en ProblemDetails (RFC 9457) : exceptions, 404 de routes, validation.
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>

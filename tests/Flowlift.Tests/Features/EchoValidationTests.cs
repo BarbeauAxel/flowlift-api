@@ -36,7 +36,7 @@ public sealed class EchoValidationTests(FlowliftApiFactory factory)
 
         var errors = problem.GetProperty("errors");
         Assert.Equal(2, errors.EnumerateObject().Count());
-        Assert.NotEmpty(errors.GetProperty("message").EnumerateArray());
+        Assert.Contains("ne doit pas être vide", errors.GetProperty("message")[0].GetString());
         Assert.NotEmpty(errors.GetProperty("repeat").EnumerateArray());
     }
 }
