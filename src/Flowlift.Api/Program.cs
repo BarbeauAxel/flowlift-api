@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Flowlift.Api.Common.Endpoints;
 using Flowlift.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
@@ -36,6 +37,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapHealthChecks("/health");
+app.MapEndpointGroups();
 
 app.Run();
 

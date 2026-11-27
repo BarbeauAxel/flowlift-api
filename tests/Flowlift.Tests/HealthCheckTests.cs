@@ -2,7 +2,8 @@ using System.Net;
 
 namespace Flowlift.Tests;
 
-public sealed class HealthCheckTests(FlowliftApiFactory factory) : IClassFixture<FlowliftApiFactory>
+[Collection(IntegrationCollection.Name)]
+public sealed class HealthCheckTests(FlowliftApiFactory factory)
 {
     [Fact]
     public async Task Health_returns_healthy_when_database_is_reachable()
