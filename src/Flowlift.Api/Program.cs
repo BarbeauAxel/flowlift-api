@@ -8,8 +8,10 @@ using Flowlift.Api.Common.Storage;
 using Flowlift.Api.Data;
 using Flowlift.Api.Data.Seed;
 using Flowlift.Api.Features.Auth;
+using Flowlift.Api.Features.Exercises;
 using Flowlift.Api.Features.Users;
 using FluentValidation;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,9 +20,11 @@ var connectionString = builder.Configuration.GetConnectionString("Flowlift")
     ?? throw new InvalidOperationException("Connection string 'Flowlift' is missing (dotnet user-secrets).");
 
 builder.Services.AddSingleton<AuditInterceptor>();
+// Tous les intercepteurs EF enregistrés (les tests y ajoutent un compteur de requêtes SQL).
+builder.Services.AddSingleton<IInterceptor>(services => services.GetRequiredService<AuditInterceptor>());
 builder.Services.AddDbContext<FlowliftDbContext>((services, options) => options
     .UseFlowliftPostgres(connectionString)
-    .AddInterceptors(services.GetRequiredService<AuditInterceptor>()));
+    .AddInterceptors(services.GetServices<IInterceptor>()));
 builder.Services.AddScoped<DatabaseSeeder>();
 
 // JSON : camelCase (défaut web) + enums en texte.
@@ -48,6 +52,7 @@ builder.Services.AddExceptionHandler<AppExceptionHandler>();
 builder.Services.AddFlowliftAuth();
 builder.Services.AddAuthFeature();
 builder.Services.AddUsersFeature();
+builder.Services.AddExercisesFeature();
 
 // Fichiers envoyés (avatars, photos) : disque local pour l'instant, Cloudflare R2 plus tard.
 builder.Services.AddFileStorage();

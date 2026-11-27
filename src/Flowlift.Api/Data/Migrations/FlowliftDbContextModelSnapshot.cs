@@ -20,6 +20,7 @@ namespace Flowlift.Api.Data.Migrations
                 .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "unaccent");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Flowlift.Api.Features.Exercises.Exercise", b =>
@@ -43,6 +44,10 @@ namespace Flowlift.Api.Data.Migrations
                     b.Property<short>("Difficulty")
                         .HasColumnType("smallint")
                         .HasColumnName("difficulty");
+
+                    b.Property<Guid?>("ImagePictureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("image_picture_id");
 
                     b.Property<bool>("IsGlobal")
                         .HasColumnType("boolean")
@@ -73,6 +78,10 @@ namespace Flowlift.Api.Data.Migrations
 
                     b.HasIndex("CreatedByUserId")
                         .HasDatabaseName("ix_exercises_created_by_user_id");
+
+                    b.HasIndex("ImagePictureId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_exercises_image_picture_id");
 
                     b.ToTable("exercises", null, t =>
                         {
@@ -961,6 +970,14 @@ namespace Flowlift.Api.Data.Migrations
                         .HasForeignKey("CreatedByUserId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_exercises_users_created_by_user_id");
+
+                    b.HasOne("Flowlift.Api.Features.Users.Picture", "ImagePicture")
+                        .WithOne()
+                        .HasForeignKey("Flowlift.Api.Features.Exercises.Exercise", "ImagePictureId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_exercises_pictures_image_picture_id");
+
+                    b.Navigation("ImagePicture");
                 });
 
             modelBuilder.Entity("Flowlift.Api.Features.Exercises.ExerciseLike", b =>

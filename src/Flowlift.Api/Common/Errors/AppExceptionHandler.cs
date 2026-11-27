@@ -47,6 +47,11 @@ public sealed partial class AppExceptionHandler(
             problem.Extensions["code"] = exception.Code;
         }
 
+        foreach (var (key, value) in exception.Extensions)
+        {
+            problem.Extensions[key] = value;
+        }
+
         return problem;
     }
 

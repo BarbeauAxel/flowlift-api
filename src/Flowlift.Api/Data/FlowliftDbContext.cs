@@ -33,8 +33,22 @@ public sealed class FlowliftDbContext(DbContextOptions<FlowliftDbContext> option
     public DbSet<Set> Sets => Set<Set>();
     public DbSet<SetValue> SetValues => Set<SetValue>();
 
+    /// <summary>
+    /// Texte sans accents (« Développé » → « Developpe ») : fonction SQL <c>f_unaccent</c>, enveloppe IMMUTABLE
+    /// de l'extension unaccent créée par la migration ExerciseSearchAndImage (indexable). Requêtes LINQ uniquement.
+    /// </summary>
+    public static string Unaccent(string text) =>
+        throw new InvalidOperationException("FlowliftDbContext.Unaccent n'est utilisable que dans une requête LINQ.");
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.HasPostgresExtension("unaccent");
+        modelBuilder.HasDbFunction(typeof(FlowliftDbContext).GetMethod(nameof(Unaccent))!)
+            .HasName(UnaccentFunctionName)
+            .IsBuiltIn(false);
+
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(FlowliftDbContext).Assembly);
     }
+
+    public const string UnaccentFunctionName = "f_unaccent";
 }

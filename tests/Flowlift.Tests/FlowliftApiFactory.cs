@@ -1,11 +1,14 @@
 using System.Net.Http.Headers;
+using System.Data.Common;
 using Flowlift.Api.Data;
+using Flowlift.Api.Data.Seed;
 using Flowlift.Api.Features.Auth;
 using Flowlift.Api.Features.Auth.Google;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
@@ -102,6 +105,28 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
         return (client, auth);
     }
 
+    /// <summary>Utilisateur avec le rôle admin (toutes les permissions du seed), connecté après l'ajout du rôle.</summary>
+    public async Task<(HttpClient Client, AuthResponse Auth)> CreateAdminAsync()
+    {
+        var (client, registered) = await CreateUserAsync();
+        await using (var db = CreateDbContext())
+        {
+            var user = await db.Users.Include(u => u.Roles).SingleAsync(u => u.Id == registered.User.Id);
+            user.Roles.Add(await db.Roles.SingleAsync(r => r.Id == SeedData.Roles.Admin));
+            await db.SaveChangesAsync();
+        }
+
+        // Les rôles sont dans le jeton : nouvelle connexion.
+        var auth = await (await client.PostLoginAsync(registered.User.Email)).ReadAuthAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
+        return (client, auth);
+    }
+
+    /// <summary>Second hôte (même base) qui compte les commandes SQL exécutées par l'API.</summary>
+    public WebApplicationFactory<Program> WithSqlCounter(SqlCommandCounter counter) =>
+        WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<IInterceptor>(counter)));
+
     /// <summary>Chemin sur disque d'un fichier du stockage local.</summary>
     public string StoredFile(string relativePath) => Path.Combine(StoragePath, relativePath);
 
@@ -113,5 +138,36 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
         {
             Directory.Delete(StoragePath, recursive: true);
         }
+    }
+}
+
+/// <summary>Compte les commandes SQL (lectures, écritures, scalaires) : détection des N+1.</summary>
+public sealed class SqlCommandCounter : DbCommandInterceptor
+{
+    private int _count;
+
+    public int Count => _count;
+
+    public void Reset() => Interlocked.Exchange(ref _count, 0);
+
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _count);
+        return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _count);
+        return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _count);
+        return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
     }
 }

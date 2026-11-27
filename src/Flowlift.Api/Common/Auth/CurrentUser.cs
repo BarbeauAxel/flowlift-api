@@ -19,9 +19,12 @@ public interface ICurrentUser
     /// protégée (le cas par défaut, voir la FallbackPolicy).
     /// </summary>
     Guid Id { get; }
+
+    /// <summary>Vrai si l'un de mes rôles accorde la permission (voir <see cref="PermissionSlugs"/>).</summary>
+    Task<bool> HasPermissionAsync(string slug, CancellationToken cancellationToken = default);
 }
 
-public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
+public sealed class CurrentUser(IHttpContextAccessor accessor, RolePermissionCache permissions) : ICurrentUser
 {
     private ClaimsPrincipal? Principal => accessor.HttpContext?.User;
 
@@ -30,6 +33,11 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
     public Guid Id => TryGetId(out var id)
         ? id
         : throw new InvalidOperationException("Aucun utilisateur connecté : ICurrentUser.Id n'est utilisable que sur une route protégée.");
+
+    public Task<bool> HasPermissionAsync(string slug, CancellationToken cancellationToken = default) =>
+        Principal is { } principal
+            ? permissions.HasPermissionAsync(principal, slug, cancellationToken)
+            : Task.FromResult(false);
 
     private bool TryGetId(out Guid id) =>
         Guid.TryParse(Principal?.FindFirstValue(AuthClaims.Subject), out id);

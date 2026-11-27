@@ -28,6 +28,13 @@ public sealed class ExerciseConfiguration : EntityConfiguration<Exercise>
 
         builder.HasQueryFilter(QueryFilters.SoftDelete, exercise => exercise.DeletedAt == null);
 
+        // Image principale : une des photos de l'exercice. Supprimer la photo vide le lien.
+        builder.HasOne(exercise => exercise.ImagePicture)
+            .WithOne()
+            .HasForeignKey<Exercise>(exercise => exercise.ImagePictureId)
+            .OnDelete(DeleteBehavior.SetNull);
+        builder.HasIndex(exercise => exercise.ImagePictureId).IsUnique();
+
         // Métriques = données de référence : on ne supprime pas une métrique encore utilisée.
         builder.HasMany(exercise => exercise.Metrics)
             .WithMany()

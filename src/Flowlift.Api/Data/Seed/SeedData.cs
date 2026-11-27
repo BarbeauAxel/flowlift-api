@@ -1,3 +1,4 @@
+using Flowlift.Api.Common.Auth;
 using Flowlift.Api.Features.Exercises;
 
 namespace Flowlift.Api.Data.Seed;
@@ -24,6 +25,7 @@ public static class SeedData
     {
         public static readonly Guid ManageGlobalExercises = Id(2, 1);
         public static readonly Guid ManageGlobalWorkouts = Id(2, 2);
+        public static readonly Guid ManageGlobalTags = Id(2, 3);
     }
 
     public static class Metrics
@@ -97,14 +99,15 @@ public static class SeedData
 
     public static readonly IReadOnlyList<PermissionSeed> PermissionList =
     [
-        new(Permissions.ManageGlobalExercises, "exercises.manage_global"),
-        new(Permissions.ManageGlobalWorkouts, "workouts.manage_global"),
+        new(Permissions.ManageGlobalExercises, PermissionSlugs.ManageGlobalExercises),
+        new(Permissions.ManageGlobalWorkouts, PermissionSlugs.ManageGlobalWorkouts),
+        new(Permissions.ManageGlobalTags, PermissionSlugs.ManageGlobalTags),
     ];
 
     public static readonly IReadOnlyList<RoleSeed> RoleList =
     [
         new(Roles.User, "user", []),
-        new(Roles.Admin, "admin", [Permissions.ManageGlobalExercises, Permissions.ManageGlobalWorkouts]),
+        new(Roles.Admin, "admin", [Permissions.ManageGlobalExercises, Permissions.ManageGlobalWorkouts, Permissions.ManageGlobalTags]),
     ];
 
     public static readonly IReadOnlyList<MetricSeed> MetricList =

@@ -4,6 +4,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Flowlift.Api.Common.Auth;
 
+/// <summary>Identifiants des permissions (table permissions, voir le seed).</summary>
+public static class PermissionSlugs
+{
+    public const string ManageGlobalExercises = "exercises.manage_global";
+    public const string ManageGlobalWorkouts = "workouts.manage_global";
+    public const string ManageGlobalTags = "tags.manage_global";
+}
+
 /// <summary>Exige que l'un des rôles de l'utilisateur accorde la permission <see cref="Slug"/>.</summary>
 public sealed record PermissionRequirement(string Slug) : IAuthorizationRequirement;
 
@@ -26,14 +34,7 @@ public sealed class PermissionAuthorizationHandler(RolePermissionCache cache) : 
 {
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
     {
-        var roles = context.User.FindAll(AuthClaims.Role).Select(claim => claim.Value).ToList();
-        if (roles.Count == 0)
-        {
-            return;
-        }
-
-        var permissionsByRole = await cache.GetAsync();
-        if (roles.Any(role => permissionsByRole.TryGetValue(role, out var slugs) && slugs.Contains(requirement.Slug)))
+        if (await cache.HasPermissionAsync(context.User, requirement.Slug))
         {
             context.Succeed(requirement);
         }
@@ -80,6 +81,19 @@ public sealed class RolePermissionCache(IServiceScopeFactory scopeFactory, TimeP
         {
             _lock.Release();
         }
+    }
+
+    /// <summary>Vrai si l'un des rôles du jeton (claims « role ») accorde la permission.</summary>
+    public async Task<bool> HasPermissionAsync(System.Security.Claims.ClaimsPrincipal user, string slug, CancellationToken cancellationToken = default)
+    {
+        var roles = user.FindAll(AuthClaims.Role).Select(claim => claim.Value).ToList();
+        if (roles.Count == 0)
+        {
+            return false;
+        }
+
+        var permissionsByRole = await GetAsync(cancellationToken);
+        return roles.Any(role => permissionsByRole.TryGetValue(role, out var slugs) && slugs.Contains(slug));
     }
 
     public void Dispose() => _lock.Dispose();

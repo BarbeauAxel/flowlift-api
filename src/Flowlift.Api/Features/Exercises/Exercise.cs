@@ -1,4 +1,5 @@
 using Flowlift.Api.Data;
+using Flowlift.Api.Features.Users;
 
 namespace Flowlift.Api.Features.Exercises;
 
@@ -27,6 +28,11 @@ public sealed class Exercise : Entity
     public Guid? CreatedByUserId { get; set; }
 
     public DateTimeOffset? DeletedAt { get; set; }
+
+    /// <summary>Image principale (une Picture rattachée à cet exercice), ou null.</summary>
+    public Guid? ImagePictureId { get; set; }
+
+    public Picture? ImagePicture { get; set; }
 
     public List<Metric> Metrics { get; set; } = [];
 

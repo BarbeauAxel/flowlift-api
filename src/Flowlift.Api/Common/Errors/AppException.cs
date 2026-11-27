@@ -10,6 +10,9 @@ public abstract class AppException(int statusCode, string message, string? code 
     public int StatusCode { get; } = statusCode;
 
     public string? Code { get; } = code;
+
+    /// <summary>Données supplémentaires renvoyées telles quelles dans le ProblemDetails (ex. la liste des exercices bloquants).</summary>
+    public IDictionary<string, object?> Extensions { get; } = new Dictionary<string, object?>();
 }
 
 public sealed class NotFoundException(string message, string? code = null)

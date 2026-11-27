@@ -9,6 +9,7 @@ using Flowlift.Api.Features.Sessions;
 using Flowlift.Api.Features.Users;
 using Flowlift.Api.Features.Workouts;
 using Flowlift.Tests.Data;
+using Flowlift.Tests.Features.Exercises;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flowlift.Tests.Features.Users;
@@ -84,6 +85,41 @@ public sealed class AccountDeletionTests(FlowliftApiFactory factory)
         // Les jetons ne fonctionnent plus : refresh supprimé en cascade, access token d'un compte disparu.
         await (await client.PostRefreshAsync(auth.RefreshToken)).AssertProblemAsync(HttpStatusCode.Unauthorized, AuthErrorCodes.InvalidRefreshToken);
         await (await client.GetAsync("/me")).AssertProblemAsync(HttpStatusCode.Unauthorized, "account_not_found");
+    }
+
+    [Fact]
+    public async Task Pictures_of_private_exercises_are_deleted_but_public_ones_are_kept()
+    {
+        var (client, auth) = await factory.CreateUserAsync();
+        var privateExercise = await client.CreateExerciseAsync($"Privé {TestData.Unique()}");
+        var publicExercise = await client.CreateExerciseAsync($"Public {TestData.Unique()}", isPublic: true);
+        foreach (var exercise in new[] { privateExercise, publicExercise })
+        {
+            var upload = await TestImages.UploadAsync(client, $"/exercises/{exercise.Id}/image", TestImages.Png(), "a.png", "image/png");
+            Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
+        }
+
+        Dictionary<Guid, Picture> pictures;
+        await using (var db = factory.CreateDbContext())
+        {
+            pictures = await db.Pictures.AsNoTracking()
+                .Where(p => p.ExerciseId == privateExercise.Id || p.ExerciseId == publicExercise.Id)
+                .ToDictionaryAsync(p => p.ExerciseId!.Value);
+        }
+
+        var response = await DeleteMeAsync(client, AuthApi.Password);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(File.Exists(factory.StoredFile(pictures[privateExercise.Id].Path)));
+        Assert.True(File.Exists(factory.StoredFile(pictures[publicExercise.Id].Path)));
+        await using (var db = factory.CreateDbContext())
+        {
+            Assert.False(await db.Pictures.AnyAsync(p => p.Id == pictures[privateExercise.Id].Id));
+            var kept = await db.Pictures.SingleAsync(p => p.Id == pictures[publicExercise.Id].Id);
+            Assert.Null(kept.UploadedByUserId); // l'auteur a supprimé son compte
+            Assert.Equal(kept.Id, (await db.Exercises.SingleAsync(e => e.Id == publicExercise.Id)).ImagePictureId);
+            Assert.False(await db.Users.AnyAsync(u => u.Id == auth.User.Id));
+        }
     }
 
     [Fact]
