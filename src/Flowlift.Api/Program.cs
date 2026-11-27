@@ -10,6 +10,7 @@ using Flowlift.Api.Data;
 using Flowlift.Api.Data.Seed;
 using Flowlift.Api.Features.Auth;
 using Flowlift.Api.Features.Exercises;
+using Flowlift.Api.Features.Sessions;
 using Flowlift.Api.Features.Users;
 using Flowlift.Api.Features.Workouts;
 using FluentValidation;
@@ -57,6 +58,7 @@ builder.Services.AddScoped<IUserClock, UserClock>();
 builder.Services.AddUsersFeature();
 builder.Services.AddExercisesFeature();
 builder.Services.AddWorkoutsFeature();
+builder.Services.AddSessionsFeature();
 
 // Fichiers envoyés (avatars, photos) : disque local pour l'instant, Cloudflare R2 plus tard.
 builder.Services.AddFileStorage();
