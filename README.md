@@ -95,13 +95,36 @@ Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas m
   Google juste avant** d'appeler la route. La suppression est logique pour mes exercices et programmes privés.
   Le contenu public reste, sans créateur. Le reste part en cascade. Les fichiers (avatar, photos de séance)
   sont supprimés après le commit.
-- **Avatar** : `PUT /me/avatar` en multipart (champ `file`), 5 Mo maximum. Le type réel (JPEG, PNG ou WebP)
-  est lu dans les premiers octets du fichier.
+- **Avatar** : `PUT /me/avatar` en multipart (champ `file`), 5 Mo maximum, JPEG, PNG ou WebP.
 - **Dates en paramètre de requête** (`from`, `to`) : encoder le `+` du décalage en `%2B`.
+
+## Exercices et libellés
+
+- **Visibilité** : une seule règle, `ExerciseVisibility.VisibleTo(userId)`. Un exercice est visible s'il n'est
+  pas supprimé et qu'il est global, public ou à moi. Un exercice invisible répond toujours 404, jamais 403.
+  `CanEdit` : je peux modifier un exercice que j'ai créé, ou un exercice global si j'ai `exercises.manage_global`.
+- **Recherche** : insensible à la casse et aux accents, via `FlowliftDbContext.Unaccent(...)`. Elle utilise la
+  fonction SQL `f_unaccent` (enveloppe IMMUTABLE de l'extension unaccent, migration `ExerciseSearchAndImage`).
+- **Likes** : `INSERT … ON CONFLICT DO NOTHING`, puis `likes_count ± 1` en `ExecuteUpdate` dans la même
+  transaction. Ne jamais lire le compteur pour le réécrire.
+- **Image principale** : `Exercise.ImagePictureId`. Les autres photos de l'exercice sont les `Picture` dont
+  `ExerciseId` vaut son Id.
+- **Libellés** : chacun est global ou personnel, unique sans tenir compte de la casse, avec `NULLS NOT DISTINCT`.
+  La suppression est refusée (409 `tag_required_by_exercise`) si le libellé est le dernier d'un exercice.
 
 ## Fichiers
 
 `IFileStorage` (`Common/Storage`) : le métier ne manipule que le chemin relatif enregistré dans `Picture.Path`.
+Toute image reçue passe par `ImageUploads` puis `IImageProcessor` (SkiaSharp) :
+- décodage complet (400 `unsupported_image_type` sinon) ;
+- rotation selon l'EXIF ;
+- **suppression de toutes les métadonnées** (dont le GPS) ;
+- 512 px max pour un avatar, 1024 px sinon ;
+- réencodage en WebP qualité 80.
+
+Sous Linux (CI, Docker), SkiaSharp utilise `SkiaSharp.NativeAssets.Linux.NoDependencies` : aucune
+bibliothèque système n'est à installer.
+
 En local, les fichiers vont dans `Storage:LocalPath` (`src/Flowlift.Api/storage/`, ignoré par git). En
 Development, ils sont servis sous `/files/...`. Cloudflare R2 remplacera `LocalFileStorage` sans toucher au métier.
 
