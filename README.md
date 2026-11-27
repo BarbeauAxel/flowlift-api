@@ -68,6 +68,24 @@ Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas m
   au démarrage en Development et Testing ; il est idempotent (upsert par Id). Il échoue si des migrations
   sont en attente.
 
+## Authentification
+
+- **Par défaut, toute route exige un utilisateur connecté** (FallbackPolicy). Une route publique doit
+  appeler `.AllowAnonymous()` (aujourd'hui : `/auth/*`, `/health`, `/ping`, et OpenAPI/Scalar en développement).
+  Une route inconnue répond donc 401 sans jeton, 404 avec.
+- **Jetons** : access token JWT HS256 de 15 min (claims `sub` et `role` uniquement), refresh token opaque
+  de 30 jours. Seul son hash SHA-256 est stocké. Chaque refresh fait une rotation, et la réutilisation d'un
+  token déjà remplacé révoque toutes les sessions de l'utilisateur (`token_reused`).
+- **Dans un endpoint** : injecter `ICurrentUser` (`Id`, `IsAuthenticated`). Pour une action réservée,
+  ajouter `.RequirePermission("exercises.manage_global")` (403 si aucun rôle ne l'accorde). Les permissions
+  par rôle sont en cache 5 min. Un changement de rôle prend effet au jeton d'accès suivant.
+- **Google** : renseigner les client IDs OAuth (Android, iOS, web) dans `Google:ClientIds`. Tant que la
+  liste est vide, `/auth/google` refuse tout jeton (401 `invalid_google_token`).
+- **Rate limiting** par IP et par minute : 10 requêtes sur `/auth/*`, 60 sur `/auth/username-available`
+  (`RateLimiting:*`). Au-delà : 429 ProblemDetails `rate_limited`. Les tests relèvent ces limites, sauf
+  `RateLimitingTests`.
+- **Scalar** : appeler `/auth/register` ou `/auth/login`, copier `accessToken`, puis bouton *Authorize* (Bearer).
+
 ## Conventions
 
 - **Endpoints** : une classe par fonctionnalité qui implémente `IEndpointGroup`
@@ -86,4 +104,6 @@ Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas m
 - **Logs** : console JSON hors développement ; chaque ligne d'une requête porte son `RequestId`,
   également renvoyé dans l'en-tête `X-Request-Id`.
 - **Tests d'intégration** : `[Collection(IntegrationCollection.Name)]` et injection de `FlowliftApiFactory`
-  (une API et un PostgreSQL partagés pour toute la suite).
+  (une API et un PostgreSQL partagés pour toute la suite). `factory.CreateAuthenticatedClientAsync()` donne
+  un client connecté, `factory.WithClock(clock)` un hôte avec sa propre horloge (pour avancer le temps sans
+  décaler les autres tests) et `factory.Google.Issue(...)` un faux idToken Google.
