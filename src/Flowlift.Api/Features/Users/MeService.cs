@@ -166,7 +166,9 @@ public sealed partial class MeService(
     /// <summary>
     /// Suppression du compte (exigée par les stores). En une transaction : suppression logique de mes exercices
     /// et programmes privés, puis de l'utilisateur ; la base fait le reste (cascade sur mes données personnelles,
-    /// SetNull sur le contenu public). Les fichiers (avatar, photos de séance) sont supprimés après le commit.
+    /// SetNull sur le contenu public). Les photos de mes exercices privés (supprimés ou non) partent aussi : ces
+    /// exercices ne sont supprimés que logiquement, leurs photos ne suivraient pas la cascade.
+    /// Les fichiers (avatar, photos de séance et d'exercices privés) sont supprimés après le commit.
     /// Compte Google seul : pas de mot de passe, l'appli redemande une connexion Google avant d'appeler la route.
     /// </summary>
     public async Task DeleteAccountAsync(DeleteAccountRequest? request, CancellationToken cancellationToken)
@@ -178,9 +180,16 @@ public sealed partial class MeService(
         }
 
         var avatarId = user.AvatarPictureId;
+        var privateExercisePictures = db.Pictures
+            .IgnoreQueryFilters([QueryFilters.SoftDelete])
+            .Where(picture => picture.Exercise != null
+                && picture.Exercise.CreatedByUserId == user.Id
+                && !picture.Exercise.IsPublic);
         var filePaths = await db.Pictures
+            .IgnoreQueryFilters([QueryFilters.SoftDelete])
             .Where(picture => picture.Id == avatarId
-                || (picture.WorkoutSession != null && picture.WorkoutSession.UserId == user.Id))
+                || (picture.WorkoutSession != null && picture.WorkoutSession.UserId == user.Id)
+                || (picture.Exercise != null && picture.Exercise.CreatedByUserId == user.Id && !picture.Exercise.IsPublic))
             .Select(picture => picture.Path)
             .ToListAsync(cancellationToken);
 
@@ -198,6 +207,9 @@ public sealed partial class MeService(
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(workout => workout.DeletedAt, now)
                     .SetProperty(workout => workout.UpdatedAt, now), cancellationToken);
+
+            // Avant la suppression de l'utilisateur : ensuite, ces exercices n'ont plus de créateur.
+            await privateExercisePictures.ExecuteDeleteAsync(cancellationToken);
 
             await db.Users.Where(candidate => candidate.Id == user.Id).ExecuteDeleteAsync(cancellationToken);
 

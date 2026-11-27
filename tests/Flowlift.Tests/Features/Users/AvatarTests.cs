@@ -1,8 +1,8 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Flowlift.Api.Features.Users;
 using Microsoft.EntityFrameworkCore;
+using SkiaSharp;
 
 namespace Flowlift.Tests.Features.Users;
 
@@ -24,6 +24,7 @@ public sealed class AvatarTests(FlowliftApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var avatarUrl = (await response.Content.ReadFromJsonAsync<AvatarResponse>())!.AvatarUrl;
         Assert.StartsWith("/files/", avatarUrl);
+        Assert.EndsWith(".webp", avatarUrl); // toujours réencodée en WebP
         Assert.Equal(avatarUrl, (await client.GetFromJsonAsync<MeResponse>("/me", TestJson.Options))!.AvatarUrl);
 
         await using var db = factory.CreateDbContext();
@@ -46,7 +47,7 @@ public sealed class AvatarTests(FlowliftApiFactory factory)
     public async Task Image_over_5_MB_is_rejected()
     {
         var (client, _) = await factory.CreateUserAsync();
-        var tooLarge = new byte[AvatarService.MaxBytes + 1];
+        var tooLarge = new byte[Flowlift.Api.Common.Storage.ImageSizes.MaxUploadBytes + 1];
         PngHeader.CopyTo(tooLarge, 0);
 
         var response = await UploadAsync(client, tooLarge, "avatar.png", "image/png");
@@ -98,26 +99,17 @@ public sealed class AvatarTests(FlowliftApiFactory factory)
         await response.AssertProblemAsync(HttpStatusCode.BadRequest);
     }
 
-    /// <summary>Signature du format suivie de quelques octets : seuls les premiers octets sont vérifiés.</summary>
-    internal static byte[] Image(string type)
+    /// <summary>Vraie image du format demandé (200×100).</summary>
+    internal static byte[] Image(string type) => TestImages.Encode(type switch
     {
-        byte[] header = type switch
-        {
-            "image/png" => PngHeader,
-            "image/jpeg" => [0xFF, 0xD8, 0xFF, 0xE0],
-            "image/webp" => [.. "RIFF"u8, 0x24, 0, 0, 0, .. "WEBP"u8],
-            _ => throw new ArgumentOutOfRangeException(nameof(type)),
-        };
-        return [.. header, .. new byte[256]];
-    }
+        "image/png" => SKEncodedImageFormat.Png,
+        "image/jpeg" => SKEncodedImageFormat.Jpeg,
+        "image/webp" => SKEncodedImageFormat.Webp,
+        _ => throw new ArgumentOutOfRangeException(nameof(type)),
+    });
 
-    internal static async Task<HttpResponseMessage> UploadAsync(HttpClient client, byte[] bytes, string fileName, string contentType)
-    {
-        var file = new ByteArrayContent(bytes);
-        file.Headers.ContentType = new MediaTypeHeaderValue(contentType);
-        using var form = new MultipartFormDataContent { { file, "file", fileName } };
-        return await client.PutAsync("/me/avatar", form);
-    }
+    internal static Task<HttpResponseMessage> UploadAsync(HttpClient client, byte[] bytes, string fileName, string contentType) =>
+        TestImages.UploadAsync(client, "/me/avatar", bytes, fileName, contentType);
 
     private async Task<Flowlift.Api.Features.Users.Picture> CurrentAvatarAsync(Guid userId)
     {

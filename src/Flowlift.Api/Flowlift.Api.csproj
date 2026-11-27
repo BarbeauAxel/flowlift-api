@@ -26,6 +26,9 @@
     <PackageReference Include="Google.Apis.Auth" Version="1.*" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.*" />
     <PackageReference Include="Scalar.AspNetCore" Version="3.*" />
+    <!-- Traitement d'images (MIT). Binaires natifs Linux sans dépendance système : CI et Docker. -->
+    <PackageReference Include="SkiaSharp" Version="4.*" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.*" />
   </ItemGroup>
 
 </Project>

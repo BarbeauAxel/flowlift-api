@@ -1,4 +1,5 @@
 using Flowlift.Api.Common.Endpoints;
+using Flowlift.Api.Common.Storage;
 using Flowlift.Api.Common.Validation;
 using Flowlift.Api.Features.Auth;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -50,9 +51,9 @@ public sealed class MeEndpoints : IEndpointGroup
         group.MapPut("/avatar", async Task<Ok<AvatarResponse>> (IFormFile file, AvatarService avatars, CancellationToken ct) =>
                 TypedResults.Ok(await avatars.SetAsync(file, ct)))
             .WithName("SetAvatar")
-            .WithSummary("Remplace l'avatar (multipart, champ « file », JPEG/PNG/WebP, 5 Mo maximum).")
+            .WithSummary("Remplace l'avatar (multipart, champ « file », JPEG/PNG/WebP, 5 Mo maximum ; stocké en WebP 512 px sans métadonnées).")
             .DisableAntiforgery()
-            .WithMetadata(new RequestSizeLimitAttribute(AvatarService.MaxRequestBytes))
+            .WithMetadata(new RequestSizeLimitAttribute(ImageUploads.MaxRequestBytes))
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge);
 

@@ -84,6 +84,8 @@ public static class FileStorageExtensions
         services.AddOptions<FileStorageOptions>().BindConfiguration(FileStorageOptions.SectionName);
         services.AddSingleton<LocalFileStorage>();
         services.AddSingleton<IFileStorage>(provider => provider.GetRequiredService<LocalFileStorage>());
+        services.AddSingleton<IImageProcessor, SkiaImageProcessor>();
+        services.AddScoped<ImageUploads>();
         return services;
     }
 
