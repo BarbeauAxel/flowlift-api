@@ -483,3 +483,8 @@ $RECYCLE.BIN/
 
 # Fichiers envoyés en local (IFileStorage)
 src/Flowlift.Api/storage/
+
+# Migration bundle (dotnet ef migrations bundle)
+artifacts/
+efbundle
+efbundle.exe
