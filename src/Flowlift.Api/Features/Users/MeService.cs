@@ -18,9 +18,6 @@ public sealed partial class MeService(
     TimeProvider time,
     ILogger<MeService> logger)
 {
-    /// <summary>Clé de la métrique de poids (seed) utilisée pour le volume soulevé.</summary>
-    private const string WeightMetricKey = "weight";
-
     public async Task<MeResponse> GetAsync(CancellationToken cancellationToken)
     {
         var userId = currentUser.Id;
@@ -132,8 +129,8 @@ public sealed partial class MeService(
     }
 
     /// <summary>
-    /// Séances terminées uniquement. Volume = Σ reps × poids des séries ayant une valeur « weight »,
-    /// échauffements exclus. Une seule requête SQL (sous-requêtes agrégées), rien n'est chargé en mémoire.
+    /// Séances terminées uniquement. Volume : voir <see cref="TrainingVolume"/>.
+    /// Une seule requête SQL (sous-requêtes agrégées), rien n'est chargé en mémoire.
     /// </summary>
     public async Task<MeStatsResponse> GetStatsAsync(CancellationToken cancellationToken)
     {
@@ -147,12 +144,10 @@ public sealed partial class MeService(
                     .Where(session => session.UserId == userId && session.EndedAt != null)
                     .Sum(session => (double?)(session.EndedAt!.Value - session.StartedAt).TotalSeconds),
                 TotalVolumeKg = db.SetValues
-                    .Where(value => value.Metric.Key == WeightMetricKey
-                        && value.Set.Type != SetType.Warmup
-                        && value.Set.Reps != null
-                        && value.Set.SessionExercise.WorkoutSession.UserId == userId
+                    .Where(TrainingVolume.Counted)
+                    .Where(value => value.Set.SessionExercise.WorkoutSession.UserId == userId
                         && value.Set.SessionExercise.WorkoutSession.EndedAt != null)
-                    .Sum(value => (decimal?)(value.Set.Reps!.Value * value.Value)),
+                    .Sum(TrainingVolume.Kilograms),
             })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw AccountNotFound();

@@ -1,4 +1,5 @@
 using Flowlift.Api.Common.Pagination;
+using Flowlift.Api.Common.Validation;
 using Flowlift.Api.Features.Metrics;
 using FluentValidation;
 
@@ -43,9 +44,9 @@ public sealed record ExerciseListQuery(
     int PageSize = PagedRequest.DefaultPageSize)
 {
     // Texte et non énumération : le binding des énumérations est sensible à la casse (« mine » refusé).
-    public ExerciseScope ParsedScope => ExerciseRules.Parse(Scope, ExerciseScope.All);
+    public ExerciseScope ParsedScope => QueryEnums.Parse(Scope, ExerciseScope.All);
 
-    public ExerciseSort ParsedSort => ExerciseRules.Parse(Sort, ExerciseSort.Popular);
+    public ExerciseSort ParsedSort => QueryEnums.Parse(Sort, ExerciseSort.Popular);
 
     public PagedRequest Paging => new(Page, PageSize);
 }
@@ -111,14 +112,6 @@ public static class ExerciseRules
     public const int MaxSearchLength = 100;
     public const int MaxTagFilters = 10;
 
-    public static TEnum Parse<TEnum>(string? value, TEnum fallback)
-        where TEnum : struct, Enum =>
-        string.IsNullOrEmpty(value) ? fallback : Enum.Parse<TEnum>(value, ignoreCase: true);
-
-    public static bool IsValid<TEnum>(string? value)
-        where TEnum : struct, Enum =>
-        string.IsNullOrEmpty(value) || (Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed)
-            && Enum.IsDefined(parsed) && !int.TryParse(value, out _));
 
     public static IRuleBuilderOptions<T, string?> ValidLabel<T>(this IRuleBuilder<T, string?> rule) =>
         rule
@@ -134,10 +127,10 @@ public sealed class ExerciseListQueryValidator : AbstractValidator<ExerciseListQ
         RuleFor(query => query.Search).MaximumLength(ExerciseRules.MaxSearchLength);
         RuleFor(query => query.TagIds).Must(ids => ids is null || ids.Length <= ExerciseRules.MaxTagFilters)
             .WithMessage($"{ExerciseRules.MaxTagFilters} libellés au maximum.");
-        RuleFor(query => query.Scope).Must(ExerciseRules.IsValid<ExerciseScope>)
-            .WithMessage("Valeurs possibles : all, mine, global, public.");
-        RuleFor(query => query.Sort).Must(ExerciseRules.IsValid<ExerciseSort>)
-            .WithMessage("Valeurs possibles : popular, alpha, recent.");
+        RuleFor(query => query.Scope).Must(QueryEnums.IsValid<ExerciseScope>)
+            .WithMessage($"Valeurs possibles : {QueryEnums.Names<ExerciseScope>()}.");
+        RuleFor(query => query.Sort).Must(QueryEnums.IsValid<ExerciseSort>)
+            .WithMessage($"Valeurs possibles : {QueryEnums.Names<ExerciseSort>()}.");
         RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
         RuleFor(query => query.PageSize).InclusiveBetween(1, PagedRequest.MaxPageSize);
     }

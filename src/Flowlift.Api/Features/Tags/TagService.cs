@@ -29,7 +29,7 @@ public sealed class TagService(FlowliftDbContext db, ICurrentUser currentUser)
     public async Task<List<TagResponse>> ListAsync(TagListQuery query, CancellationToken cancellationToken)
     {
         var me = currentUser.Id;
-        var tags = db.Tags.AsNoTracking().Where(tag => tag.CreatedByUserId == null || tag.CreatedByUserId == me);
+        var tags = db.Tags.AsNoTracking().VisibleTo(me);
         if (query.Type is { } type)
         {
             tags = tags.Where(tag => tag.Type == type);
@@ -81,24 +81,31 @@ public sealed class TagService(FlowliftDbContext db, ICurrentUser currentUser)
 
     /// <summary>
     /// Retire le libellé des exercices, programmes et séances (cascade sur les tables de liaison), sauf s'il est
-    /// le dernier libellé d'un exercice : 409 avec la liste des exercices concernés.
+    /// le dernier libellé d'un exercice : 409 avec la liste des exercices concernés que je peux voir, et le seul
+    /// NOMBRE des exercices privés des autres (otherPrivateCount), jamais leur nom.
     /// </summary>
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
+        var me = currentUser.Id;
         var tag = await FindEditableAsync(id, cancellationToken);
 
-        var blocking = await db.Exercises
-            .Where(exercise => exercise.Tags.Any(candidate => candidate.Id == tag.Id) && exercise.Tags.Count == 1)
+        var blockingExercises = db.Exercises
+            .Where(exercise => exercise.Tags.Any(candidate => candidate.Id == tag.Id) && exercise.Tags.Count == 1);
+        var visible = await blockingExercises
+            .VisibleTo(me)
             .OrderBy(exercise => exercise.Label)
             .Select(exercise => new BlockingExercise(exercise.Id, exercise.Label))
             .ToListAsync(cancellationToken);
-        if (blocking.Count > 0)
+        var otherPrivateCount = await blockingExercises.CountAsync(
+            exercise => !exercise.IsGlobal && !exercise.IsPublic && exercise.CreatedByUserId != me, cancellationToken);
+
+        if (visible.Count > 0 || otherPrivateCount > 0)
         {
             throw new ConflictException(
                 "Ce libellé est le seul de certains exercices : ajoutez-leur un autre libellé avant de le supprimer.",
                 "tag_required_by_exercise")
             {
-                Extensions = { ["exercises"] = blocking },
+                Extensions = { ["exercises"] = visible, ["otherPrivateCount"] = otherPrivateCount },
             };
         }
 

@@ -5,6 +5,7 @@ using Flowlift.Api.Common.Pagination;
 using Flowlift.Api.Common.Storage;
 using Flowlift.Api.Data;
 using Flowlift.Api.Features.Metrics;
+using Flowlift.Api.Features.Tags;
 using Flowlift.Api.Features.Users;
 using Microsoft.EntityFrameworkCore;
 
@@ -45,10 +46,12 @@ public sealed class ExerciseService(
 
         if (query.TagIds is { Length: > 0 })
         {
-            // TOUS les libellés demandés : autant de correspondances que de libellés distincts.
+            // TOUS les libellés demandés, parmi ceux que je peux voir : autant de correspondances que de libellés.
             var tagIds = query.TagIds.Distinct().ToList();
             var tagCount = tagIds.Count;
-            exercises = exercises.Where(exercise => exercise.Tags.Count(tag => tagIds.Contains(tag.Id)) == tagCount);
+            var visibleTag = TagVisibility.IsVisibleTo(me);
+            exercises = exercises.Where(exercise =>
+                exercise.Tags.AsQueryable().Where(visibleTag).Count(tag => tagIds.Contains(tag.Id)) == tagCount);
         }
 
         exercises = query.ParsedSort switch
@@ -110,7 +113,7 @@ public sealed class ExerciseService(
             IsGlobal = request.IsGlobal,
             IsPublic = request.IsPublic || request.IsGlobal, // global ⇒ public (CHECK en base)
             CreatedByUserId = request.IsGlobal ? null : currentUser.Id,
-            Tags = await ResolveTagsAsync(request.TagIds, globalOnly: request.IsGlobal, cancellationToken),
+            Tags = await TagVisibility.ResolveAsync(db, currentUser.Id, request.TagIds, globalOnly: request.IsGlobal, cancellationToken),
             Metrics = await ResolveMetricsAsync(request.MetricIds ?? [], cancellationToken),
         };
         db.Exercises.Add(exercise);
@@ -145,7 +148,7 @@ public sealed class ExerciseService(
 
         if (request.TagIds is not null)
         {
-            Sync(exercise.Tags, await ResolveTagsAsync(request.TagIds, globalOnly: exercise.IsGlobal, cancellationToken));
+            Sync(exercise.Tags, await TagVisibility.ResolveAsync(db, currentUser.Id, request.TagIds, globalOnly: exercise.IsGlobal, cancellationToken));
         }
 
         if (request.MetricIds is not null)
@@ -296,24 +299,6 @@ public sealed class ExerciseService(
         return exercise;
     }
 
-    /// <summary>Libellés globaux ou à moi (globaux seulement pour un exercice global) ; sinon 400.</summary>
-    private async Task<List<Tag>> ResolveTagsAsync(Guid[] ids, bool globalOnly, CancellationToken cancellationToken)
-    {
-        var me = currentUser.Id;
-        var distinct = ids.Distinct().ToList();
-        var tags = await db.Tags
-            .Where(tag => distinct.Contains(tag.Id) && (tag.CreatedByUserId == null || (!globalOnly && tag.CreatedByUserId == me)))
-            .ToListAsync(cancellationToken);
-        if (tags.Count != distinct.Count)
-        {
-            throw new BadRequestException(
-                globalOnly ? "Un exercice global n'utilise que des libellés globaux." : "Libellé inconnu ou inaccessible.",
-                "invalid_tags");
-        }
-
-        return tags;
-    }
-
     private async Task<List<Metric>> ResolveMetricsAsync(Guid[] ids, CancellationToken cancellationToken)
     {
         var distinct = ids.Distinct().ToList();
@@ -336,11 +321,15 @@ public sealed class ExerciseService(
         current.AddRange(target.Where(wanted => current.All(item => item.Id != wanted.Id)));
     }
 
-    private Expression<Func<Exercise, ExerciseRow>> ToRow(Guid me) => exercise => new ExerciseRow(
+    /// <summary>Projection d'un exercice pour <paramref name="me"/> : seuls les libellés visibles par moi.</summary>
+    private Expression<Func<Exercise, ExerciseRow>> ToRow(Guid me)
+    {
+        var visibleTag = TagVisibility.IsVisibleTo(me);
+        return exercise => new ExerciseRow(
         exercise.Id,
         exercise.Label,
         exercise.Difficulty,
-        exercise.Tags.OrderBy(tag => tag.Label).Select(tag => new TagSummary(tag.Id, tag.Label, tag.Type)).ToList(),
+        exercise.Tags.AsQueryable().Where(visibleTag).OrderBy(tag => tag.Label).Select(tag => new TagSummary(tag.Id, tag.Label, tag.Type)).ToList(),
         exercise.Metrics.OrderBy(metric => metric.Key).Select(metric => new MetricResponse(metric.Id, metric.Key, metric.Label, metric.Unit)).ToList(),
         exercise.ImagePicture != null ? exercise.ImagePicture.Path : null,
         exercise.LikesCount,
@@ -349,6 +338,7 @@ public sealed class ExerciseService(
         exercise.IsPublic,
         exercise.CreatedByUserId == me,
         exercise.CreatedByUserId);
+    }
 
     private ExerciseResponse ToResponse(ExerciseRow row) => new(
         row.Id, row.Label, row.Difficulty, row.Tags, row.Metrics,
