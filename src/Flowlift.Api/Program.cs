@@ -4,8 +4,8 @@ using Flowlift.Api.Common.Endpoints;
 using Flowlift.Api.Common.Errors;
 using Flowlift.Api.Common.Logging;
 using Flowlift.Api.Data;
+using Flowlift.Api.Data.Seed;
 using FluentValidation;
-using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,9 +13,11 @@ var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("Flowlift")
     ?? throw new InvalidOperationException("Connection string 'Flowlift' is missing (dotnet user-secrets).");
 
-builder.Services.AddDbContext<FlowliftDbContext>(options => options
-    .UseNpgsql(connectionString)
-    .UseSnakeCaseNamingConvention());
+builder.Services.AddSingleton<AuditInterceptor>();
+builder.Services.AddDbContext<FlowliftDbContext>((services, options) => options
+    .UseFlowliftPostgres(connectionString)
+    .AddInterceptors(services.GetRequiredService<AuditInterceptor>()));
+builder.Services.AddScoped<DatabaseSeeder>();
 
 // JSON : camelCase (défaut web) + enums en texte.
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -42,6 +44,19 @@ builder.Services.AddHealthChecks()
     .AddDbContextCheck<FlowliftDbContext>("database");
 
 var app = builder.Build();
+
+// « dotnet run -- seed » : seed seul, puis arrêt (pour les environnements hors Development/Testing).
+if (args is ["seed", ..])
+{
+    await app.Services.SeedDatabaseAsync();
+    return;
+}
+
+// Seed automatique au démarrage en Development et Testing (les migrations doivent être appliquées).
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+{
+    await app.Services.SeedDatabaseAsync();
+}
 
 app.UseMiddleware<RequestIdMiddleware>();
 app.UseExceptionHandler();
