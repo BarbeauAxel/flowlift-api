@@ -1,6 +1,7 @@
 using Flowlift.Api.Common.Auth;
 using Flowlift.Api.Common.Errors;
 using Flowlift.Api.Common.Storage;
+using Flowlift.Api.Common.Time;
 using Flowlift.Api.Data;
 using Flowlift.Api.Features.Auth;
 using Flowlift.Api.Features.Sessions;
@@ -31,6 +32,7 @@ public sealed partial class MeService(
                 user.Email,
                 user.BirthDate,
                 user.WeeklyGoal,
+                user.TimeZone,
                 user.FriendCode,
                 AvatarPath = user.AvatarPicture != null ? user.AvatarPicture.Path : null,
                 HasPassword = user.PasswordHash != null,
@@ -59,6 +61,7 @@ public sealed partial class MeService(
             me.Email,
             me.BirthDate,
             me.WeeklyGoal,
+            me.TimeZone,
             me.FriendCode,
             me.AvatarPath is null ? null : storage.GetPublicUrl(me.AvatarPath),
             me.HasPassword,
@@ -94,6 +97,16 @@ public sealed partial class MeService(
         if (request.HasWeeklyGoal)
         {
             user.WeeklyGoal = request.WeeklyGoal!.Value;
+        }
+
+        if (request.HasTimeZone)
+        {
+            if (!TimeZones.IsValidIanaId(request.TimeZone))
+            {
+                throw new BadRequestException("Fuseau horaire inconnu : utilisez un identifiant IANA comme « Europe/Paris ».", "invalid_time_zone");
+            }
+
+            user.TimeZone = request.TimeZone!;
         }
 
         try

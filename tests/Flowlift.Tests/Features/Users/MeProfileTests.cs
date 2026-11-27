@@ -21,7 +21,7 @@ public sealed class MeProfileTests(FlowliftApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(
-            ["id", "username", "email", "birthDate", "weeklyGoal", "friendCode", "avatarUrl", "hasPassword",
+            ["id", "username", "email", "birthDate", "weeklyGoal", "timeZone", "friendCode", "avatarUrl", "hasPassword",
              "googleLinked", "roles", "createdAt", "latestWeight", "latestHeight"],
             body.EnumerateObject().Select(p => p.Name));
 

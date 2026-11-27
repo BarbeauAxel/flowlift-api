@@ -20,13 +20,12 @@ public sealed class WorkoutEndpoints : IEndpointGroup
             .WithSummary("Programmes : scope (mine par défaut, global, public), recherche sans accents, libellés, tri, pagination.")
             .WithValidation<WorkoutListQuery>();
 
-        group.MapGet("/next", async Task<Results<Ok<WorkoutResponse>, NoContent>> ([AsParameters] NextWorkoutQuery query, WorkoutService workouts, CancellationToken ct) =>
-                await workouts.NextAsync(query.Date!.Value, query.UtcOffsetMinutes ?? 0, ct) is { } next
+        group.MapGet("/next", async Task<Results<Ok<WorkoutResponse>, NoContent>> (WorkoutService workouts, CancellationToken ct) =>
+                await workouts.NextAsync(ct) is { } next
                     ? TypedResults.Ok(next)
                     : TypedResults.NoContent())
             .WithName("GetNextWorkout")
-            .WithSummary("Mon prochain programme prévu à partir de la date locale du téléphone (7 jours suivants), 204 si aucun.")
-            .WithValidation<NextWorkoutQuery>();
+            .WithSummary("Mon prochain programme prévu à partir d'aujourd'hui (dans mon fuseau), 7 jours suivants ; 204 si aucun.");
 
         group.MapGet("/{id:guid}", async Task<Ok<WorkoutDetailResponse>> (Guid id, WorkoutService workouts, CancellationToken ct) =>
                 TypedResults.Ok(await workouts.GetAsync(id, ct)))

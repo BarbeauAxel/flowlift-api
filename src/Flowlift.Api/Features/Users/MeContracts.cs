@@ -10,6 +10,7 @@ public sealed record MeResponse(
     string Email,
     DateOnly? BirthDate,
     int WeeklyGoal,
+    string TimeZone,
     string FriendCode,
     string? AvatarUrl,
     bool HasPassword,
@@ -34,6 +35,7 @@ public sealed class UpdateMeRequest
     private string? _username;
     private DateOnly? _birthDate;
     private int? _weeklyGoal;
+    private string? _timeZone;
 
     public string? Username
     {
@@ -53,8 +55,18 @@ public sealed class UpdateMeRequest
         set => (_weeklyGoal, HasWeeklyGoal) = (value, true);
     }
 
+    /// <summary>Identifiant IANA (« Europe/Paris ») ; 400 invalid_time_zone s'il est inconnu.</summary>
+    public string? TimeZone
+    {
+        get => _timeZone;
+        set => (_timeZone, HasTimeZone) = (value, true);
+    }
+
     [JsonIgnore]
     public bool HasUsername { get; private set; }
+
+    [JsonIgnore]
+    public bool HasTimeZone { get; private set; }
 
     [JsonIgnore]
     public bool HasBirthDate { get; private set; }

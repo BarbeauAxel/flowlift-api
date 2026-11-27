@@ -141,33 +141,54 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
     }
 }
 
-/// <summary>Compte les commandes SQL (lectures, écritures, scalaires) : détection des N+1.</summary>
+/// <summary>Compte les commandes SQL (détection des N+1) et, parmi elles, les écritures (INSERT, UPDATE, DELETE).</summary>
 public sealed class SqlCommandCounter : DbCommandInterceptor
 {
+    private static readonly System.Text.RegularExpressions.Regex WriteStatement = new(
+        @"^\s*(INSERT|UPDATE|DELETE|MERGE)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);
+
     private int _count;
+    private int _writes;
 
     public int Count => _count;
 
-    public void Reset() => Interlocked.Exchange(ref _count, 0);
+    public int Writes => _writes;
+
+    public void Reset()
+    {
+        Interlocked.Exchange(ref _count, 0);
+        Interlocked.Exchange(ref _writes, 0);
+    }
 
     public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
         DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
     {
-        Interlocked.Increment(ref _count);
+        Track(command);
         return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
     }
 
     public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
         DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
     {
-        Interlocked.Increment(ref _count);
+        Track(command);
         return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
     }
 
     public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
         DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
-        Interlocked.Increment(ref _count);
+        Track(command);
         return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    private void Track(DbCommand command)
+    {
+        Interlocked.Increment(ref _count);
+        // Une commande EF peut regrouper plusieurs instructions, une par ligne.
+        if (WriteStatement.IsMatch(command.CommandText))
+        {
+            Interlocked.Increment(ref _writes);
+        }
     }
 }

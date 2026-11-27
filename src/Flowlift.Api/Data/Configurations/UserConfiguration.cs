@@ -37,6 +37,11 @@ public sealed class UserConfiguration : EntityConfiguration<User>
 
         builder.Property(user => user.WeeklyGoal).HasDefaultValue(User.DefaultWeeklyGoal);
 
+        builder.Property(user => user.TimeZone)
+            .HasMaxLength(User.TimeZoneMaxLength)
+            .HasDefaultValue(User.DefaultTimeZone)
+            .IsRequired();
+
         builder.HasOne(user => user.AvatarPicture)
             .WithOne()
             .HasForeignKey<User>(user => user.AvatarPictureId)

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Flowlift.Api.Data.Seed;
 using Flowlift.Tests.Data;
 using Flowlift.Tests.Features.Exercises;
+using Microsoft.EntityFrameworkCore;
 using static Flowlift.Tests.Features.Workouts.WorkoutApi;
 
 namespace Flowlift.Tests.Features.Workouts;
@@ -114,14 +115,21 @@ public sealed class WorkoutRulesTests(FlowliftApiFactory factory)
     }
 
     [Fact]
-    public async Task Exercise_made_private_later_stays_in_other_peoples_workouts()
+    public async Task Exercise_used_by_others_cannot_become_private_but_stays_loaded_if_data_says_so()
     {
         var (author, _) = await factory.CreateUserAsync();
         var (me, _) = await factory.CreateUserAsync();
         var exercise = await author.CreateExerciseAsync($"Partagé {TestData.Unique()}", isPublic: true);
         var workout = await me.CreateWorkoutAsync($"Avec partagé {TestData.Unique()}", [Line(exercise.Id)]);
 
-        await author.PatchAsJsonAsync($"/exercises/{exercise.Id}", new { isPublic = false });
+        var response = await author.PatchAsJsonAsync($"/exercises/{exercise.Id}", new { isPublic = false });
+        await response.AssertProblemAsync(HttpStatusCode.Conflict, "exercise_used_by_others");
+
+        // Données antérieures à cette règle : l'exercice privé reste chargé dans le programme.
+        await using (var db = factory.CreateDbContext())
+        {
+            await db.Exercises.Where(e => e.Id == exercise.Id).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsPublic, false));
+        }
 
         var line = Assert.Single((await me.GetWorkoutAsync(workout.Id)).Exercises);
         Assert.Equal(exercise.Label, line.Exercise.Label);

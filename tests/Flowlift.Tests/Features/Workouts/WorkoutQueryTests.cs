@@ -6,6 +6,7 @@ using Flowlift.Api.Data.Seed;
 using Flowlift.Api.Features.Workouts;
 using Flowlift.Tests.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using static Flowlift.Tests.Features.Workouts.WorkoutApi;
 
 namespace Flowlift.Tests.Features.Workouts;
@@ -126,36 +127,40 @@ public sealed class WorkoutQueryTests(FlowliftApiFactory factory)
         Assert.Equal(3, bigDetailQueries); // programme + lignes + dernière séance
     }
 
+    // Utilisateurs en Europe/Paris (fuseau par défaut). Le 15/01/2026 est un jeudi.
     [Theory]
-    [InlineData("2026-01-15", "Thursday")]  // même jour (jeudi)
-    [InlineData("2026-01-14", "Thursday")]  // le lendemain
-    [InlineData("2026-01-17", "Monday")]    // samedi → lundi : semaine suivante
-    public async Task Next_returns_the_closest_scheduled_workout(string date, string expectedDay)
+    [InlineData("2026-01-15T10:30:00Z", "Thursday")] // même jour
+    [InlineData("2026-01-14T10:00:00Z", "Thursday")] // mercredi → le lendemain
+    [InlineData("2026-01-17T10:00:00Z", "Monday")]   // samedi → lundi : semaine suivante
+    [InlineData("2026-01-15T23:30:00Z", "Friday")]   // jeudi 23 h 30 UTC = vendredi 0 h 30 à Paris
+    public async Task Next_returns_the_closest_scheduled_workout_from_local_today(string now, string expectedDay)
     {
-        var (me, _) = await factory.CreateUserAsync();
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture));
+        await using var host = factory.WithClock(clock);
+        using var me = await RegisteredClientAsync(host);
         await me.CreateWorkoutAsync("Lundi", scheduledDay: "Monday");
         await me.CreateWorkoutAsync("Jeudi", scheduledDay: "Thursday");
+        await me.CreateWorkoutAsync("Vendredi", scheduledDay: "Friday");
         await me.CreateWorkoutAsync("Sans jour");
 
-        var next = await me.GetFromJsonAsync<WorkoutResponse>($"/workouts/next?date={date}", TestJson.Options);
+        var next = await me.GetFromJsonAsync<WorkoutResponse>("/workouts/next", TestJson.Options);
 
         Assert.Equal(Enum.Parse<DayOfWeek>(expectedDay), next!.ScheduledDay);
     }
 
     [Fact]
-    public async Task Next_skips_a_workout_already_done_today()
+    public async Task Next_at_23_30_in_paris_uses_the_local_day_to_skip_a_workout_done_today()
     {
-        var (me, auth) = await factory.CreateUserAsync();
+        // Jeudi 23 h 30 à Paris = 22 h 30 UTC. Séance du jeudi faite à 0 h 15 heure de Paris, soit MERCREDI 23 h 15 UTC :
+        // en UTC elle serait « d'hier », dans le fuseau de l'utilisateur elle est bien d'aujourd'hui.
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 15, 22, 30, 0, TimeSpan.Zero));
+        await using var host = factory.WithClock(clock);
+        using var me = await RegisteredClientAsync(host);
         var thursday = await me.CreateWorkoutAsync("Jeudi", scheduledDay: "Thursday");
         await me.CreateWorkoutAsync("Samedi", scheduledDay: "Saturday");
-        await using (var db = factory.CreateDbContext())
-        {
-            // Jeudi 15/01 à 19 h, heure de Paris (UTC+1) : fait aujourd'hui.
-            db.WorkoutSessions.Add(Session(auth.User.Id, thursday.Id, new DateTimeOffset(2026, 1, 15, 17, 0, 0, TimeSpan.Zero), TimeSpan.FromHours(1)));
-            await db.SaveChangesAsync();
-        }
+        await AddSessionAsync(me, thursday.Id, new DateTimeOffset(2026, 1, 14, 23, 15, 0, TimeSpan.Zero), TimeSpan.FromMinutes(30));
 
-        var next = await me.GetFromJsonAsync<WorkoutResponse>("/workouts/next?date=2026-01-15&utcOffsetMinutes=60", TestJson.Options);
+        var next = await me.GetFromJsonAsync<WorkoutResponse>("/workouts/next", TestJson.Options);
 
         Assert.Equal(DayOfWeek.Saturday, next!.ScheduledDay);
     }
@@ -163,15 +168,11 @@ public sealed class WorkoutQueryTests(FlowliftApiFactory factory)
     [Fact]
     public async Task Next_comes_back_to_the_same_workout_a_week_later_when_it_is_the_only_one()
     {
-        var (me, auth) = await factory.CreateUserAsync();
+        var (me, _) = await factory.CreateUserAsync();
         var thursday = await me.CreateWorkoutAsync("Jeudi", scheduledDay: "Thursday");
-        await using (var db = factory.CreateDbContext())
-        {
-            db.WorkoutSessions.Add(Session(auth.User.Id, thursday.Id, new DateTimeOffset(2026, 1, 15, 8, 0, 0, TimeSpan.Zero), TimeSpan.FromHours(1)));
-            await db.SaveChangesAsync();
-        }
+        await AddSessionAsync(me, thursday.Id, new DateTimeOffset(2026, 1, 15, 8, 0, 0, TimeSpan.Zero), TimeSpan.FromHours(1));
 
-        var next = await me.GetFromJsonAsync<WorkoutResponse>("/workouts/next?date=2026-01-15", TestJson.Options);
+        var next = await me.GetFromJsonAsync<WorkoutResponse>("/workouts/next", TestJson.Options);
 
         Assert.Equal(thursday.Id, next!.Id);
     }
@@ -182,21 +183,35 @@ public sealed class WorkoutQueryTests(FlowliftApiFactory factory)
         var (me, _) = await factory.CreateUserAsync();
         await me.CreateWorkoutAsync("Sans jour");
 
-        var response = await me.GetAsync("/workouts/next?date=2026-01-15");
+        var response = await me.GetAsync("/workouts/next");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
-    [Theory]
-    [InlineData("/workouts/next")]
-    [InlineData("/workouts/next?date=15-01-2026")]
-    [InlineData("/workouts?scope=all")]
-    public async Task Invalid_queries_return_400(string url)
+    [Fact]
+    public async Task Invalid_scope_returns_400()
     {
         var (me, _) = await factory.CreateUserAsync();
 
-        var response = await me.GetAsync(url);
+        var response = await me.GetAsync("/workouts?scope=all");
 
         await response.AssertProblemAsync(HttpStatusCode.BadRequest);
+    }
+
+    private static async Task<HttpClient> RegisteredClientAsync(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> host)
+    {
+        var client = host.CreateClient();
+        var auth = await client.RegisterAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
+        return client;
+    }
+
+    /// <summary>Séance terminée du programme, pour l'utilisateur du client.</summary>
+    private async Task AddSessionAsync(HttpClient client, Guid workoutId, DateTimeOffset startedAt, TimeSpan duration)
+    {
+        var me = (await client.GetFromJsonAsync<Flowlift.Api.Features.Users.MeResponse>("/me", TestJson.Options))!;
+        await using var db = factory.CreateDbContext();
+        db.WorkoutSessions.Add(Session(me.Id, workoutId, startedAt, duration));
+        await db.SaveChangesAsync();
     }
 }

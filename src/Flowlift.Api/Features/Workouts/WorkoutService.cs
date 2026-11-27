@@ -3,6 +3,7 @@ using Flowlift.Api.Common.Auth;
 using Flowlift.Api.Common.Errors;
 using Flowlift.Api.Common.Pagination;
 using Flowlift.Api.Common.Storage;
+using Flowlift.Api.Common.Time;
 using Flowlift.Api.Data;
 using Flowlift.Api.Features.Exercises;
 using Flowlift.Api.Features.Metrics;
@@ -21,6 +22,7 @@ public sealed class WorkoutService(
     FlowliftDbContext db,
     ICurrentUser currentUser,
     IFileStorage storage,
+    IUserClock userClock,
     TimeProvider time)
 {
     /// <summary>Liste paginée en deux requêtes SQL (total + page) : libellés, durée estimée, créateur, origine projetés.</summary>
@@ -346,13 +348,15 @@ public sealed class WorkoutService(
     }
 
     /// <summary>
-    /// Mon prochain programme prévu à partir de <paramref name="date"/> (date locale du téléphone) : ce jour-là,
-    /// sinon le plus proche dans les 7 jours suivants. Un programme déjà fait ce jour-là (séance terminée) est
-    /// ignoré pour ce jour. À jour égal, le plus ancien programme. Null s'il n'y en a aucun.
+    /// Mon prochain programme prévu à partir d'aujourd'hui (dans MON fuseau) : ce jour-là, sinon le plus proche
+    /// dans les 7 jours suivants. Un programme déjà fait aujourd'hui (séance terminée aujourd'hui, heure locale)
+    /// est ignoré pour ce jour. À jour égal, le plus ancien programme. Null s'il n'y en a aucun.
     /// </summary>
-    public async Task<WorkoutResponse?> NextAsync(DateOnly date, int utcOffsetMinutes, CancellationToken cancellationToken)
+    public async Task<WorkoutResponse?> NextAsync(CancellationToken cancellationToken)
     {
         var me = currentUser.Id;
+        var calendar = await userClock.GetCalendarAsync(cancellationToken);
+        var date = calendar.Today;
         var scheduled = await Visible(me)
             .Where(workout => workout.CreatedByUserId == me && workout.ScheduledDay != null)
             .OrderBy(workout => workout.CreatedAt)
@@ -364,9 +368,8 @@ public sealed class WorkoutService(
             return null;
         }
 
-        // Journée locale du téléphone, exprimée en UTC.
-        var dayStart = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.FromMinutes(utcOffsetMinutes)).ToUniversalTime();
-        var dayEnd = dayStart.AddDays(1);
+        // Journée locale de l'utilisateur, exprimée en UTC.
+        var (dayStart, dayEnd) = calendar.Range(date, date);
         var doneToday = await db.WorkoutSessions
             .Where(session => session.UserId == me && session.WorkoutId != null
                 && session.EndedAt >= dayStart && session.EndedAt < dayEnd)

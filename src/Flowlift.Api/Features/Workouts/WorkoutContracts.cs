@@ -91,10 +91,6 @@ public sealed record WorkoutListQuery(
     public PagedRequest Paging => new(Page, PageSize);
 }
 
-/// <param name="Date">Date locale du téléphone (AAAA-MM-JJ).</param>
-/// <param name="UtcOffsetMinutes">Décalage du téléphone par rapport à UTC (ex. 60 pour Paris en hiver), 0 par défaut.</param>
-public sealed record NextWorkoutQuery(DateOnly? Date, int? UtcOffsetMinutes);
-
 public sealed record WorkoutCreator(Guid Id, string Username);
 
 public sealed record WorkoutOrigin(Guid Id, string Name);
@@ -180,15 +176,6 @@ public sealed class WorkoutListQueryValidator : AbstractValidator<WorkoutListQue
             .WithMessage($"Valeurs possibles : {QueryEnums.Names<WorkoutSort>()}.");
         RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
         RuleFor(query => query.PageSize).InclusiveBetween(1, PagedRequest.MaxPageSize);
-    }
-}
-
-public sealed class NextWorkoutQueryValidator : AbstractValidator<NextWorkoutQuery>
-{
-    public NextWorkoutQueryValidator()
-    {
-        RuleFor(query => query.Date).NotNull().WithMessage("La date du téléphone (AAAA-MM-JJ) est obligatoire.");
-        RuleFor(query => query.UtcOffsetMinutes).InclusiveBetween(-14 * 60, 14 * 60);
     }
 }
 

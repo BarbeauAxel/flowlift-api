@@ -5,6 +5,7 @@ using Flowlift.Api.Common.Endpoints;
 using Flowlift.Api.Common.Errors;
 using Flowlift.Api.Common.Logging;
 using Flowlift.Api.Common.Storage;
+using Flowlift.Api.Common.Time;
 using Flowlift.Api.Data;
 using Flowlift.Api.Data.Seed;
 using Flowlift.Api.Features.Auth;
@@ -52,6 +53,7 @@ builder.Services.AddExceptionHandler<AppExceptionHandler>();
 // Authentification JWT, autorisation (connexion exigée par défaut), rate limiting de /auth.
 builder.Services.AddFlowliftAuth();
 builder.Services.AddAuthFeature();
+builder.Services.AddScoped<IUserClock, UserClock>();
 builder.Services.AddUsersFeature();
 builder.Services.AddExercisesFeature();
 builder.Services.AddWorkoutsFeature();

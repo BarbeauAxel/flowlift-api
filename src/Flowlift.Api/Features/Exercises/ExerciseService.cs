@@ -142,7 +142,13 @@ public sealed class ExerciseService(
                 throw new BadRequestException("Un exercice du catalogue officiel reste public.", "global_must_be_public");
             }
 
-            // Repasser en privé est permis : les programmes des autres qui l'utilisent continuent de le charger.
+            if (exercise.IsPublic && !isPublic && await IsUsedByOthersAsync(exercise.Id, cancellationToken))
+            {
+                throw new ConflictException(
+                    "Cet exercice est utilisé dans les programmes ou les séances d'autres utilisateurs : il ne peut plus redevenir privé (sa suppression reste possible).",
+                    "exercise_used_by_others");
+            }
+
             exercise.IsPublic = isPublic;
         }
 
@@ -278,6 +284,20 @@ public sealed class ExerciseService(
         db.Pictures.Remove(image);
         await db.SaveChangesAsync(cancellationToken);
         await MeService.DeleteFileQuietlyAsync(storage, logger, image.Path);
+    }
+
+    /// <summary>Présent dans un programme non supprimé ou dans une séance d'un autre utilisateur (programmes globaux compris).</summary>
+    private async Task<bool> IsUsedByOthersAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        var me = currentUser.Id;
+        return await db.WorkoutExercises
+                .IgnoreQueryFilters([QueryFilters.SoftDelete])
+                .AnyAsync(line => line.ExerciseId == exerciseId
+                    && line.Workout.DeletedAt == null
+                    && line.Workout.CreatedByUserId != me, cancellationToken)
+            || await db.SessionExercises
+                .IgnoreQueryFilters([QueryFilters.SoftDelete])
+                .AnyAsync(line => line.ExerciseId == exerciseId && line.WorkoutSession.UserId != me, cancellationToken);
     }
 
     /// <summary>404 si invisible, 403 si visible mais pas modifiable par moi.</summary>

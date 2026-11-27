@@ -8,6 +8,8 @@ public sealed class User : Entity
     public const int EmailMaxLength = 256;
     public const int FriendCodeLength = 10;
     public const int DefaultWeeklyGoal = 3;
+    public const int TimeZoneMaxLength = 64;
+    public const string DefaultTimeZone = "Europe/Paris";
 
     private string _email = string.Empty;
 
@@ -32,6 +34,9 @@ public sealed class User : Entity
 
     /// <summary>Nombre de séances visées par semaine (1 à 7).</summary>
     public int WeeklyGoal { get; set; } = DefaultWeeklyGoal;
+
+    /// <summary>Identifiant IANA du fuseau (« Europe/Paris ») : définit « aujourd'hui » et les semaines de l'utilisateur.</summary>
+    public string TimeZone { get; set; } = DefaultTimeZone;
 
     public Guid? AvatarPictureId { get; set; }
 
