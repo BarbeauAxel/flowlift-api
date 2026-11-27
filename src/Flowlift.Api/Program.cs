@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Flowlift.Api.Common.Endpoints;
+using Flowlift.Api.Common.Errors;
 using Flowlift.Api.Data;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -24,7 +25,10 @@ builder.Services.AddSingleton(TimeProvider.System);
 // Tous les validateurs FluentValidation de l'assembly (utilisés par WithValidation<T>()).
 builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 
-builder.Services.AddProblemDetails();
+// Toutes les erreurs sortent en ProblemDetails (RFC 9457) : exceptions, 404 de routes, validation.
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+    context.ProblemDetails.Instance ??= $"{context.HttpContext.Request.Method} {context.HttpContext.Request.Path}");
+builder.Services.AddExceptionHandler<AppExceptionHandler>();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<FlowliftDbContext>("database");
@@ -32,7 +36,7 @@ builder.Services.AddHealthChecks()
 var app = builder.Build();
 
 app.UseExceptionHandler();
-app.UseStatusCodePages();
+app.UseStatusCodePages(); // 404, 405… sans corps → ProblemDetails
 
 if (app.Environment.IsDevelopment())
 {

@@ -30,6 +30,7 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Time);
+            services.AddSingleton<IStartupFilter, ThrowingEndpointsStartupFilter>();
         });
     }
 
