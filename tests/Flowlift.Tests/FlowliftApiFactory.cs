@@ -1,6 +1,8 @@
+using Flowlift.Api.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
@@ -34,7 +36,28 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
         });
     }
 
-    public Task InitializeAsync() => _postgres.StartAsync();
+    /// <summary>
+    /// Démarre PostgreSQL puis applique les migrations, AVANT le démarrage de l'API
+    /// (qui exécute le seed au démarrage en environnement Testing).
+    /// </summary>
+    public async Task InitializeAsync()
+    {
+        await _postgres.StartAsync();
+        await using var db = CreateDbContext();
+        await db.Database.MigrateAsync();
+    }
+
+    /// <summary>
+    /// DbContext indépendant de l'hôte, configuré comme celui de l'API (snake_case, audit).
+    /// <paramref name="time"/> permet de simuler une autre horloge pour l'audit.
+    /// </summary>
+    public FlowliftDbContext CreateDbContext(TimeProvider? time = null)
+    {
+        var options = new DbContextOptionsBuilder<FlowliftDbContext>();
+        options.UseFlowliftPostgres(_postgres.GetConnectionString())
+            .AddInterceptors(new AuditInterceptor(time ?? Time));
+        return new FlowliftDbContext(options.Options);
+    }
 
     public new async Task DisposeAsync()
     {
