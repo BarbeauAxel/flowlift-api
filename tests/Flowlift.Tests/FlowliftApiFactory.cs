@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using Flowlift.Api.Data;
+using Flowlift.Api.Features.Auth;
 using Flowlift.Api.Features.Auth.Google;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -28,6 +29,9 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
 
     public FakeTimeProvider Time { get; } = new(FixedNow);
 
+    /// <summary>Dossier du stockage local de fichiers, propre à cette exécution des tests.</summary>
+    public string StoragePath { get; } = Path.Combine(Path.GetTempPath(), "flowlift-tests", Guid.NewGuid().ToString("N"));
+
     /// <summary>Validateur Google simulé : <see cref="FakeGoogleTokenValidator.Issue"/> fabrique un idToken accepté.</summary>
     public FakeGoogleTokenValidator Google { get; } = new();
 
@@ -36,6 +40,7 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Flowlift", _postgres.GetConnectionString());
         builder.UseSetting("Jwt:Key", JwtKey);
+        builder.UseSetting("Storage:LocalPath", StoragePath);
         // Limites relevées en Testing : les tests qui les vérifient les rétablissent (voir WithAuthRateLimit).
         builder.UseSetting("RateLimiting:AuthPermitLimit", "100000");
         builder.UseSetting("RateLimiting:UsernameAvailabilityPermitLimit", "100000");
@@ -86,17 +91,27 @@ public sealed class FlowliftApiFactory : WebApplicationFactory<Program>, IAsyncL
         }));
 
     /// <summary>Client authentifié par un utilisateur fraîchement inscrit (rôle « user »).</summary>
-    public async Task<HttpClient> CreateAuthenticatedClientAsync()
+    public async Task<HttpClient> CreateAuthenticatedClientAsync() => (await CreateUserAsync()).Client;
+
+    /// <summary>Inscrit un utilisateur et renvoie un client authentifié avec ses jetons.</summary>
+    public async Task<(HttpClient Client, AuthResponse Auth)> CreateUserAsync()
     {
         var client = CreateClient();
         var auth = await client.RegisterAsync();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
-        return client;
+        return (client, auth);
     }
+
+    /// <summary>Chemin sur disque d'un fichier du stockage local.</summary>
+    public string StoredFile(string relativePath) => Path.Combine(StoragePath, relativePath);
 
     public new async Task DisposeAsync()
     {
         await base.DisposeAsync();
         await _postgres.DisposeAsync();
+        if (Directory.Exists(StoragePath))
+        {
+            Directory.Delete(StoragePath, recursive: true);
+        }
     }
 }

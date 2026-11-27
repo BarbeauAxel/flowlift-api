@@ -26,3 +26,6 @@ public sealed class BadRequestException(string message, string? code = null)
 
 public sealed class UnauthorizedException(string message, string? code = null)
     : AppException(StatusCodes.Status401Unauthorized, message, code);
+
+public sealed class PayloadTooLargeException(string message, string? code = null)
+    : AppException(StatusCodes.Status413PayloadTooLarge, message, code);

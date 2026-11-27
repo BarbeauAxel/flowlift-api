@@ -4,9 +4,11 @@ using Flowlift.Api.Common.Auth;
 using Flowlift.Api.Common.Endpoints;
 using Flowlift.Api.Common.Errors;
 using Flowlift.Api.Common.Logging;
+using Flowlift.Api.Common.Storage;
 using Flowlift.Api.Data;
 using Flowlift.Api.Data.Seed;
 using Flowlift.Api.Features.Auth;
+using Flowlift.Api.Features.Users;
 using FluentValidation;
 using Scalar.AspNetCore;
 
@@ -45,6 +47,10 @@ builder.Services.AddExceptionHandler<AppExceptionHandler>();
 // Authentification JWT, autorisation (connexion exigée par défaut), rate limiting de /auth.
 builder.Services.AddFlowliftAuth();
 builder.Services.AddAuthFeature();
+builder.Services.AddUsersFeature();
+
+// Fichiers envoyés (avatars, photos) : disque local pour l'instant, Cloudflare R2 plus tard.
+builder.Services.AddFileStorage();
 
 builder.Services.AddOpenApi(options =>
 {
@@ -72,6 +78,11 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 app.UseMiddleware<RequestIdMiddleware>();
 app.UseExceptionHandler();
 app.UseStatusCodePages(); // 401, 403, 404, 405… sans corps → ProblemDetails
+if (app.Environment.IsDevelopment())
+{
+    app.UseLocalFileStorage(); // /files/... en statique, avant l'autorisation (URL publiques)
+}
+
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
