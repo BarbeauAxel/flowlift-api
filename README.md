@@ -75,7 +75,9 @@ Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas m
   Une route inconnue répond donc 401 sans jeton, 404 avec.
 - **Jetons** : access token JWT HS256 de 15 min (claims `sub` et `role` uniquement), refresh token opaque
   de 30 jours. Seul son hash SHA-256 est stocké. Chaque refresh fait une rotation, et la réutilisation d'un
-  token déjà remplacé révoque toutes les sessions de l'utilisateur (`token_reused`).
+  token déjà remplacé révoque toutes les sessions de l'utilisateur (`token_reused`). Exception : un token
+  remplacé il y a moins de `Jwt:RefreshReuseGraceSeconds` (30 s) répond 409 `refresh_in_progress`, sans rien
+  révoquer (deux requêtes parallèles de l'appli). L'appli réessaie alors avec le nouveau token.
 - **Dans un endpoint** : injecter `ICurrentUser` (`Id`, `IsAuthenticated`). Pour une action réservée,
   ajouter `.RequirePermission("exercises.manage_global")` (403 si aucun rôle ne l'accorde). Les permissions
   par rôle sont en cache 5 min. Un changement de rôle prend effet au jeton d'accès suivant.
@@ -85,6 +87,23 @@ Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas m
   (`RateLimiting:*`). Au-delà : 429 ProblemDetails `rate_limited`. Les tests relèvent ces limites, sauf
   `RateLimitingTests`.
 - **Scalar** : appeler `/auth/register` ou `/auth/login`, copier `accessToken`, puis bouton *Authorize* (Bearer).
+
+## Profil (`/me`)
+
+- **Suppression du compte** (`DELETE /me`, exigée par les stores) : le mot de passe est obligatoire si le compte
+  en a un. Pour un compte Google seul, il n'y a pas de mot de passe : l'appli doit **redemander une connexion
+  Google juste avant** d'appeler la route. La suppression est logique pour mes exercices et programmes privés.
+  Le contenu public reste, sans créateur. Le reste part en cascade. Les fichiers (avatar, photos de séance)
+  sont supprimés après le commit.
+- **Avatar** : `PUT /me/avatar` en multipart (champ `file`), 5 Mo maximum. Le type réel (JPEG, PNG ou WebP)
+  est lu dans les premiers octets du fichier.
+- **Dates en paramètre de requête** (`from`, `to`) : encoder le `+` du décalage en `%2B`.
+
+## Fichiers
+
+`IFileStorage` (`Common/Storage`) : le métier ne manipule que le chemin relatif enregistré dans `Picture.Path`.
+En local, les fichiers vont dans `Storage:LocalPath` (`src/Flowlift.Api/storage/`, ignoré par git). En
+Development, ils sont servis sous `/files/...`. Cloudflare R2 remplacera `LocalFileStorage` sans toucher au métier.
 
 ## Conventions
 
@@ -96,7 +115,9 @@ Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas m
 - **Erreurs** : lever `NotFoundException`, `ConflictException` ou `ForbiddenException`
   (message renvoyé au client dans `detail`, `code` optionnel pour le front). Tout le reste devient un 500 sans détail hors développement.
   Toutes les réponses d'erreur sont des ProblemDetails avec `requestId`.
-- **Temps** : injecter `TimeProvider`, jamais `DateTime.UtcNow` / `DateTimeOffset.UtcNow`.
+- **Temps** : injecter `TimeProvider`, jamais `DateTime.UtcNow` / `DateTimeOffset.UtcNow`. Les
+  `DateTimeOffset` sont ramenées en UTC par `AuditInterceptor` à chaque `SaveChanges`. Ce n'est pas le cas
+  dans un `Where` LINQ ni dans un `ExecuteUpdate` : y passer `value.ToUniversalTime()`.
   Les tests utilisent un `FakeTimeProvider` figé (`FlowliftApiFactory.FixedNow`).
 - **Pagination** : `[AsParameters] PagedRequest` + `.WithValidation<PagedRequest>()`, puis
   `query.OrderBy(...).ToPagedResponseAsync(paging, ct)`.
