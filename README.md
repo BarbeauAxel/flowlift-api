@@ -111,6 +111,29 @@ Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas m
   `ExerciseId` vaut son Id.
 - **Libellés** : chacun est global ou personnel, unique sans tenir compte de la casse, avec `NULLS NOT DISTINCT`.
   La suppression est refusée (409 `tag_required_by_exercise`) si le libellé est le dernier d'un exercice.
+  Le 409 liste les exercices que je vois ; pour les exercices privés des autres, il ne donne que leur nombre
+  (`otherPrivateCount`).
+- **Libellés exposés** : seulement ceux que le lecteur peut voir (globaux et les siens), via
+  `TagVisibility.IsVisibleTo(me)`. Dans une projection : `content.Tags.AsQueryable().Where(visibleTag)`, avec
+  l'expression calculée hors de la requête.
+- **Volume soulevé** : un seul calcul, `TrainingVolume.Counted` et `TrainingVolume.Kilograms`
+  (reps × poids, échauffements exclus).
+
+## Programmes
+
+- **Visibilité et droits** : `WorkoutVisibility`, même règle que les exercices. Les requêtes partent de
+  `IgnoreQueryFilters` puis appliquent `VisibleTo`, qui teste `DeletedAt`. Ainsi, les lignes dont l'exercice a
+  été supprimé restent comptées et chargées (`isDeleted: true`).
+- **Contenu partagé** :
+  - un programme public ne contient que des exercices publics ou globaux (409 `workout_has_private_exercises`) ;
+  - un programme global ne contient que des exercices globaux (409 `workout_has_non_global_exercises`) et des
+    libellés globaux.
+- **PUT** : remplacement complet. Une ligne qui renvoie son `id` est conservée, même si son exercice a été
+  supprimé depuis.
+- **Durée estimée** : moyenne de mes 3 dernières séances terminées du programme (`history`). Sinon, Σ séries ×
+  (reps × 4 s + repos) (`targets`), avec 3 séries, 10 reps et 90 s de repos par défaut. Arrondie à la minute.
+- **`GET /workouts/next?date=AAAA-MM-JJ&utcOffsetMinutes=60`** : `date` est la date locale du téléphone ;
+  `utcOffsetMinutes` sert à savoir si une séance a été terminée « ce jour-là ».
 
 ## Fichiers
 
