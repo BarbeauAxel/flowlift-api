@@ -1,4 +1,4 @@
-name: CI
+﻿name: CI
 
 on:
   push:
@@ -47,7 +47,7 @@ jobs:
           ini-values: memory_limit=1G, date.timezone=UTC
 
       - name: Cache Composer
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.composer/cache/files
           key: composer-${{ hashFiles('composer.lock') }}
@@ -67,6 +67,6 @@ jobs:
       - name: Larastan
         run: vendor/bin/phpstan analyse --no-progress
 
-      # PostgreSQL 17 réel (base flowlift_test), remise à zéro entre les tests.
+      # PostgreSQL 17 rÃ©el (base flowlift_test), remise Ã  zÃ©ro entre les tests.
       - name: Pest
         run: php artisan test --compact
