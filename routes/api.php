@@ -9,6 +9,7 @@ use App\Http\Controllers\MeController;
 use App\Http\Controllers\MetricController;
 use App\Http\Controllers\PingController;
 use App\Http\Controllers\TagController;
+use App\Http\Controllers\WorkoutController;
 use App\Http\Middleware\LimitRequestBodySize;
 use App\Http\Middleware\ParseMultipartBody;
 use App\Services\Images\ImageUploads;
@@ -96,4 +97,17 @@ Route::middleware('auth:sanctum')->group(function (): void {
     });
 
     Route::get('/metrics', MetricController::class)->name('metrics.index');
+
+    // Programmes (docs/spec/05-workouts.md).
+    Route::controller(WorkoutController::class)->prefix('workouts')->name('workouts.')->group(function (): void {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::get('/next', 'next')->name('next');
+        Route::get('/{id}', 'show')->whereUuid('id')->name('show');
+        Route::put('/{id}', 'update')->whereUuid('id')->name('update');
+        Route::delete('/{id}', 'destroy')->whereUuid('id')->name('destroy');
+        Route::post('/{id}/fork', 'fork')->whereUuid('id')->name('fork');
+        Route::put('/{id}/like', 'like')->whereUuid('id')->name('like');
+        Route::delete('/{id}/like', 'unlike')->whereUuid('id')->name('unlike');
+    });
 });

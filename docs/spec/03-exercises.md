@@ -214,8 +214,8 @@ Mêmes routes, mêmes réponses, mêmes codes. Points d'implémentation et écar
   passent par le vrai noyau HTTP et partent ensemble (barrière). La version C# envoyait 40 requêtes en parallèle
   dans le même processus. Ce test (`tests/Concurrency`) valide ses données en base hors transaction, puis les
   supprime.
-- **Test « exercice utilisé par d'autres »** : le programme est créé par factory, et « reste chargé » est vérifié
-  sur la relation Eloquent. La route des programmes arrive avec la phase des programmes.
+- **Test « exercice utilisé par d'autres »** : complet depuis la phase des programmes. Le programme public est créé
+  par `POST /workouts`, et « reste chargé » est vérifié par `GET /workouts/{id}`.
 
 ## Règles sans test
 

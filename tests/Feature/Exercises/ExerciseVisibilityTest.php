@@ -105,23 +105,28 @@ it('allows making a public exercise private again', function () {
 });
 
 // Porté : Exercise_used_by_others_cannot_become_private_but_stays_loaded_if_data_says_so (WorkoutRulesTests).
-// Le programme est créé par factory (la route des programmes arrive avec la phase L6) ; « reste chargé » est
-// vérifié sur la relation de la ligne de programme.
+// Complété en L6 : le programme (public) est créé par POST /workouts, et « reste chargé » est vérifié par
+// GET /workouts/{id}, pour l'auteur du programme comme pour un lecteur.
 it('refuses to make private an exercise used in the workout of someone else, which still loads it', function () {
     $author = newUser();
     $me = newUser();
+    $reader = newUser();
     $exercise = createExercise($author['token'], 'Partagé '.uniqueSuffix(), isPublic: true);
-    $workout = Workout::factory()->create(['created_by_user_id' => $me['id']]);
-    WorkoutExercise::factory()->create(['workout_id' => $workout->id, 'exercise_id' => $exercise['id']]);
+    $workout = createWorkout($me['token'], 'Avec partagé '.uniqueSuffix(), [line($exercise['id'])], isPublic: true);
 
     $problem = assertProblem(api('PATCH', "/exercises/{$exercise['id']}", ['isPublic' => false], $author['token']), 409, 'exercise_used_by_others');
     expect($problem['detail'])->toBe("Cet exercice est utilisé dans les programmes ou les séances d'autres utilisateurs : il ne peut plus redevenir privé (sa suppression reste possible).");
 
     // Données antérieures à cette règle : l'exercice privé reste chargé dans le programme.
     Exercise::query()->whereKey($exercise['id'])->toBase()->update(['is_public' => false]);
-    $line = WorkoutExercise::query()->with('exercise')->where('workout_id', $workout->id)->sole();
-    expect($line->exercise->label)->toBe($exercise['label'])
-        ->and($line->exercise->deleted_at)->toBeNull();
+    foreach ([$me, $reader] as $viewer) {
+        $lines = getWorkout($viewer['token'], $workout['id'])['exercises'];
+        expect($lines)->toHaveCount(1)
+            ->and($lines[0]['exercise']['id'])->toBe($exercise['id'])
+            ->and($lines[0]['exercise']['label'])->toBe($exercise['label'])
+            ->and($lines[0]['exercise']['isDeleted'])->toBeFalse();
+    }
+    assertProblem(api('GET', "/exercises/{$exercise['id']}", accessToken: $reader['token']), 404, 'exercise_not_found'); // mais plus visible seul
 });
 
 // Ajouté (règle sans test) : utilisé seulement dans la SÉANCE d'un autre (séance créée par factory).

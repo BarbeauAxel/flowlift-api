@@ -14,7 +14,8 @@ cas de doute, la spec fait foi ; si elle est muette, le code sous `csharp-v1` tr
 | L3 | Authentification : `/auth/*`, jetons Sanctum + refresh tokens, Google, permissions, rate limiting | ✅ |
 | L4 | Profil `/me`, mesures, statistiques, avatar (traitement des images), suppression du compte | ✅ |
 | L5 | Bibliothèque d'exercices (visibilité, likes, image), libellés `/tags`, métriques `/metrics` | ✅ |
-| L6+ | Programmes, séances | à venir |
+| L6 | Programmes `/workouts` (lignes, durée estimée, fork, likes, `/workouts/next`), calendrier de l'utilisateur | ✅ |
+| L7+ | Séances | à venir |
 
 ## Prérequis
 
@@ -108,6 +109,8 @@ app/
   - uniquement `now()` ou `Date` (immuables), jamais `new DateTime()`, `time()` ou `date()` (vérifié par un test
     d'architecture) ;
   - dates JSON en ISO 8601 UTC : `2026-01-15T10:30:00+00:00` ;
+  - toute notion de jour ou de semaine passe par `UserClock::calendar($user)` : aujourd'hui, date locale d'un
+    instant, bornes UTC d'un jour ou d'une semaine (lundi-dimanche), dans le fuseau `users.time_zone` ;
   - les tests figent l'horloge sur `TestCase::FIXED_NOW` (`travelTo`).
 - **Logs** :
   - texte en local ; JSON sur stderr ailleurs (canal `stderr_json`) ;
@@ -153,15 +156,16 @@ app/
 
 ### Visibilité et droits
 
-- **Exercices** : `Exercise::query()->visibleTo($userId)` (non supprimé ET global, public ou à moi). Un exercice
-  invisible répond **404**, jamais 403. La modification passe par `ExercisePolicy` (`EditableExercise::find` : 404,
-  puis 403 `exercise_forbidden`).
+- **Exercices et programmes** : `Exercise::query()->visibleTo($userId)`, `Workout::query()->visibleTo($userId)`
+  (non supprimé ET global, public ou à moi). Invisible : **404**, jamais 403. La modification passe par
+  `ExercisePolicy` et `WorkoutPolicy` (`EditableExercise::find`, `EditableWorkout::find` : 404, puis 403).
 - **Libellés** : `TagVisibility` (globaux et les miens), partout où un contenu expose ses libellés, dans les
   filtres `tagIds`, et pour poser des libellés (`TagVisibility::resolve`, `invalid_tags`).
 - **Projections sans N+1** : libellés, métriques, image et `likedByMe` sont des sous-requêtes `json_agg` de la
   même requête (`ExerciseProjection`).
-- **Compteurs** : jamais de lecture suivie d'une écriture (`INSERT … ON CONFLICT DO NOTHING`, puis
-  `likes_count = likes_count ± 1` dans la même transaction).
+- **Compteurs** : service `Likes`, jamais de lecture suivie d'une écriture (`INSERT … ON CONFLICT DO NOTHING`,
+  puis `likes_count = likes_count ± 1` dans la même transaction).
+- **Corps JSON** : une route qui attend un objet refuse un tableau, un texte ou un nombre (400, `ApiRequest`).
 
 ### Images et fichiers
 

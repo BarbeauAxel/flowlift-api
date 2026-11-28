@@ -6,6 +6,7 @@ use App\Actions\Me\CurrentAccount;
 use App\Auth\Google\GoogleApiTokenVerifier;
 use App\Auth\Google\GoogleTokenVerifier;
 use App\Models\PersonalAccessToken;
+use App\Services\Time\UserClock;
 use App\Support\Json;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -40,6 +41,9 @@ class AppServiceProvider extends ServiceProvider
 
             return new GoogleApiTokenVerifier($clientIds);
         });
+
+        // Calendrier de l'utilisateur : construit une fois par requête (IUserClock « scoped » en C#).
+        $this->app->scoped(UserClock::class);
     }
 
     /**

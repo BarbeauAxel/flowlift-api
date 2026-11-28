@@ -2,9 +2,15 @@
 
 use App\Auth\AuthTokens;
 use App\Auth\Google\GoogleTokenVerifier;
+use App\Enums\SetType;
 use App\Models\PersonalAccessToken;
+use App\Models\SessionExercise;
+use App\Models\Set;
+use App\Models\SetValue;
 use App\Models\User;
+use App\Models\WorkoutSession;
 use App\Services\Storage\FileStorage;
+use Carbon\CarbonImmutable;
 use Database\Seeders\ReferenceData;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -32,6 +38,8 @@ pest()->extend(TestCase::class)
 // Concurrence réelle : sans transaction de test (les autres processus doivent voir les données) ; chaque test
 // migre si besoin et supprime ce qu'il a créé.
 pest()->extend(TestCase::class)->in('Concurrency');
+
+require_once __DIR__.'/Support/concurrency.php';
 
 /** Le test courant (Pest 5 le renvoie enveloppé dans un HigherOrderTapProxy). */
 function currentTest(): TestCase
@@ -310,4 +318,97 @@ function createTag(string $token, string $label, string $type = 'Other', bool $i
 {
     /** @var array{id: string, label: string, type: string, isGlobal: bool} */
     return api('POST', '/tags', ['label' => $label, 'type' => $type, 'isGlobal' => $isGlobal], $token)->assertCreated()->json();
+}
+
+/**
+ * Ligne de programme (WorkoutApi.Line en C#).
+ *
+ * @return array{id: string|null, exerciseId: string, targetSets: int|null, targetReps: int|null, restTimeSeconds: int|null}
+ */
+function line(string $exerciseId, ?int $sets = null, ?int $reps = null, ?int $rest = null, ?string $id = null): array
+{
+    return ['id' => $id, 'exerciseId' => $exerciseId, 'targetSets' => $sets, 'targetReps' => $reps, 'restTimeSeconds' => $rest];
+}
+
+/** @return list<array<string, mixed>> lignes par défaut : développé couché 4×8 (120 s) et squat sans objectif */
+function defaultLines(): array
+{
+    return [line(ReferenceData::EXERCISE_BENCH_PRESS, 4, 8, 120), line(ReferenceData::EXERCISE_SQUAT)];
+}
+
+/**
+ * POST /workouts (WorkoutApi.PostWorkoutAsync en C#).
+ *
+ * @param  list<array<string, mixed>>|null  $lines
+ * @param  list<string>|null  $tagIds
+ */
+function postWorkout(string $token, string $name, ?array $lines = null, bool $isPublic = false, ?array $tagIds = null, ?string $scheduledDay = null, bool $isGlobal = false): TestResponse
+{
+    return api('POST', '/workouts', [
+        'name' => $name, 'scheduledDay' => $scheduledDay, 'tagIds' => $tagIds, 'isPublic' => $isPublic, 'isGlobal' => $isGlobal,
+        'exercises' => $lines ?? defaultLines(),
+    ], $token);
+}
+
+/**
+ * Crée un programme (201) et renvoie son détail.
+ *
+ * @param  list<array<string, mixed>>|null  $lines
+ * @param  list<string>|null  $tagIds
+ * @return array<string, mixed>
+ */
+function createWorkout(string $token, string $name, ?array $lines = null, bool $isPublic = false, ?array $tagIds = null, ?string $scheduledDay = null, bool $isGlobal = false): array
+{
+    /** @var array<string, mixed> */
+    return postWorkout($token, $name, $lines, $isPublic, $tagIds, $scheduledDay, $isGlobal)->assertCreated()->json();
+}
+
+/**
+ * PUT /workouts/{id} (remplacement complet).
+ *
+ * @param  list<array<string, mixed>>  $lines
+ * @param  list<string>|null  $tagIds
+ */
+function putWorkout(string $token, string $id, string $name, array $lines, bool $isPublic = false, ?array $tagIds = null, ?string $scheduledDay = null): TestResponse
+{
+    return api('PUT', "/workouts/{$id}", ['name' => $name, 'scheduledDay' => $scheduledDay, 'tagIds' => $tagIds, 'isPublic' => $isPublic, 'exercises' => $lines], $token);
+}
+
+/** @return array<string, mixed> détail d'un programme (200) */
+function getWorkout(string $token, string $id): array
+{
+    /** @var array<string, mixed> */
+    return api('GET', "/workouts/{$id}", accessToken: $token)->assertOk()->json();
+}
+
+/** @return array{items: list<array<string, mixed>>, page: int, pageSize: int, totalCount: int} */
+function listWorkouts(string $token, string $queryString): array
+{
+    /** @var array{items: list<array<string, mixed>>, page: int, pageSize: int, totalCount: int} */
+    return api('GET', "/workouts?{$queryString}", accessToken: $token)->assertOk()->json();
+}
+
+/**
+ * Séance d'un programme (terminée si $minutes est donné), avec des séries pesées [type, reps, kg] sur le développé
+ * couché (WorkoutApi.Session en C#).
+ *
+ * @param  list<array{0: SetType, 1: int, 2: string}>  $sets
+ */
+function workoutSession(string $userId, string $workoutId, CarbonImmutable $startedAt, ?int $minutes, array $sets = []): WorkoutSession
+{
+    $session = WorkoutSession::factory()->create([
+        'user_id' => $userId,
+        'workout_id' => $workoutId,
+        'started_at' => $startedAt,
+        'ended_at' => $minutes === null ? null : $startedAt->addMinutes($minutes),
+    ]);
+    if ($sets !== []) {
+        $line = SessionExercise::factory()->create(['workout_session_id' => $session->id, 'exercise_id' => ReferenceData::EXERCISE_BENCH_PRESS]);
+        foreach ($sets as $index => [$type, $reps, $kg]) {
+            $set = Set::factory()->create(['session_exercise_id' => $line->id, 'order' => $index + 1, 'type' => $type, 'reps' => $reps]);
+            SetValue::factory()->create(['set_id' => $set->id, 'metric_id' => ReferenceData::METRIC_WEIGHT, 'value' => $kg]);
+        }
+    }
+
+    return $session;
 }

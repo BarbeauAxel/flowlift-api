@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\DayOfWeek;
 use Carbon\CarbonImmutable;
 use Database\Factories\WorkoutFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -55,6 +56,21 @@ final class Workout extends Entity
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];
+    }
+
+    /**
+     * LA règle de visibilité des programmes (WorkoutVisibility en C#, même règle que les exercices) : non supprimé
+     * (portée SoftDeletes) ET (global OU public OU créé par $userId). Invisible → 404 workout_not_found, jamais
+     * 403. La modification passe par WorkoutPolicy.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeVisibleTo(Builder $query, string $userId): void
+    {
+        $query->where(fn (Builder $visible) => $visible
+            ->where('workouts.is_global', true)
+            ->orWhere('workouts.is_public', true)
+            ->orWhere('workouts.created_by_user_id', $userId));
     }
 
     /** @return BelongsTo<User, $this> */
