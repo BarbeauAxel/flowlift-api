@@ -70,3 +70,70 @@ jobs:
       # PostgreSQL 17 réel (base flowlift_test), remise à zéro entre les tests.
       - name: Pest
         run: php artisan test --compact
+
+  # Parité du schéma avec la version C# : les migrations Laravel doivent produire exactement
+  # docs/sql/schema-csharp.sql (noms de contraintes et d'index compris). Échoue au moindre écart.
+  schema-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: flowlift
+          POSTGRES_USER: flowlift
+          POSTGRES_PASSWORD: flowlift
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowlift -d flowlift"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USERNAME: flowlift
+      DB_PASSWORD: flowlift
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_pgsql, intl
+          coverage: none
+          ini-values: date.timezone=UTC
+
+      # pg_dump doit être de la même version majeure que le serveur (17) : client du dépôt PGDG.
+      - name: PostgreSQL 17 client
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Composer
+        uses: actions/cache@v6
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Schema diff (Laravel vs C#)
+        run: |
+          pg_dump --version
+          scripts/schema-diff.sh

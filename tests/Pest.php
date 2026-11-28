@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -49,6 +50,30 @@ function countQueries(Closure $callback): int
         DB::disableQueryLog();
         DB::flushQueryLog();
     }
+}
+
+/**
+ * Vérifie que $callback échoue sur la contrainte PostgreSQL attendue (AssertViolatesAsync en C#), par son
+ * SQLSTATE (23505 unicité, 23514 CHECK, 23503 clé étrangère) et, s'il est donné, son nom. Le callback tourne dans un point de
+ * sauvegarde : l'échec n'interrompt pas la transaction du test.
+ *
+ * @param  Closure(): mixed  $callback
+ */
+function assertViolates(Closure $callback, string $sqlState, ?string $constraint = null): QueryException
+{
+    try {
+        DB::transaction($callback);
+    } catch (QueryException $exception) {
+        preg_match('/constraint "([^"]+)"/', $exception->getMessage(), $match);
+        expect($exception->errorInfo[0] ?? null)->toBe($sqlState, $exception->getMessage());
+        if ($constraint !== null) {
+            expect($match[1] ?? null)->toBe($constraint, $exception->getMessage());
+        }
+
+        return $exception;
+    }
+
+    throw new RuntimeException("La contrainte {$constraint} ({$sqlState}) n'a pas été violée.");
 }
 
 /**

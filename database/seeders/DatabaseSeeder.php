@@ -5,10 +5,13 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 
 /**
- * Données de référence (rôles, permissions, métriques, libellés, exercices et programmes globaux) :
- * arrivent avec les tables métier (phase L2), à partir de docs/sql/seed-csharp.sql.
+ * Point d'entrée de « php artisan db:seed » : données de référence uniquement (aucune donnée de démonstration).
+ * Semé automatiquement après « migrate » en local et en test ; en production : php artisan db:seed --force.
  */
-class DatabaseSeeder extends Seeder
+final class DatabaseSeeder extends Seeder
 {
-    public function run(): void {}
+    public function run(): void
+    {
+        $this->call(ReferenceDataSeeder::class);
+    }
 }

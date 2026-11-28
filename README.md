@@ -10,7 +10,7 @@ cas de doute, la spec fait foi ; si elle est muette, le code sous `csharp-v1` tr
 | Phase | Contenu | État |
 | --- | --- | --- |
 | L1 | Socle : erreurs RFC 9457, validation, pagination, X-Request-Id, logs, `/health`, `/ping` | ✅ |
-| L2 | Tables métier, seed | à venir |
+| L2 | Tables métier (schéma identique à la version C#), modèles, seed des données de référence | ✅ |
 | L3+ | Auth, profil, exercices, programmes, séances | à venir |
 
 ## Prérequis
@@ -26,13 +26,13 @@ docker compose up -d                                   # PostgreSQL (localhost:5
 docker compose run --rm php composer install
 cp .env.example .env
 docker compose run --rm php php artisan key:generate
-docker compose run --rm php php artisan migrate
+docker compose run --rm php php artisan migrate         # sème aussi les données de référence (local)
 ```
 
 - **Base de test** : `flowlift_test` est créée à la première initialisation du volume PostgreSQL. Sur un volume
   existant : `docker compose exec postgres createdb -U flowlift flowlift_test`.
-- **Base de développement** : `flowlift` peut contenir les tables de la version C#. `php artisan migrate:fresh`
-  repart d'une base vide.
+- **Base de développement** : `flowlift` peut contenir les tables de la version C#. `php artisan db:wipe` puis
+  `php artisan migrate` repartent d'une base vide.
 
 ## Au quotidien
 
@@ -47,9 +47,11 @@ Préfixe : `docker compose run --rm php …` (ou directement avec un PHP 8.4 loc
 | Documentation (local uniquement) | http://localhost:8000/docs/api ; export : `php artisan scramble:export` |
 | Santé | `GET /health` → `Healthy` |
 | Adminer | http://localhost:8081 (serveur `postgres`, user/mdp/base `flowlift`) |
+| Parité du schéma avec la version C# | `scripts/schema-diff.sh` (diff vide attendu) |
+| Données de référence | automatiques après `migrate` en local et en test ; production : `php artisan db:seed --force` |
 
-La CI (GitHub Actions) exécute Pint, Larastan et Pest sur PHP 8.4 avec PostgreSQL 17, sur la branche `laravel`
-et les pull requests.
+La CI (GitHub Actions) exécute Pint, Larastan et Pest sur PHP 8.4 avec PostgreSQL 17, ainsi que le contrôle de
+parité du schéma, sur la branche `laravel` et les pull requests.
 
 ## Conventions
 
@@ -112,13 +114,33 @@ app/
   - corps limités à 1 Mo (`LIMITS_MAX_REQUEST_BODY_BYTES`) ;
   - documentation (`/docs`) en local uniquement.
 
+### Base de données
+
+- **Schéma** : identique à `docs/sql/schema-csharp.sql` (noms des tables, colonnes, contraintes et index compris).
+  `scripts/schema-diff.sh` le vérifie, en CI aussi.
+  - Le Schema Builder pour les colonnes ; `DB::statement` pour ce qu'il ne sait pas nommer ou exprimer : clés
+    primaires `pk_…`, index uniques `ix_…`, CHECK `ck_…`, `lower()`, `NULLS NOT DISTINCT`, index descendant.
+  - Toute nouvelle migration doit garder ces conventions de nommage (`pk_`, `fk_`, `ix_`, `ck_`).
+  - Tables propres à Laravel : `migrations`, `personal_access_tokens` (Sanctum), `cache` et `cache_locks` (rate
+    limiting partagé).
+- **Modèles** (`app/Models`) :
+  - `Entity` : UUID v7 généré dès la construction (un identifiant fourni est conservé), `created_at` et
+    `updated_at` imposés par l'horloge ;
+  - toute date est écrite en UTC ; `DateOnly` pour les dates sans heure ;
+  - enums en texte aux noms exacts de la version C# (`app/Enums`) ;
+  - exercices et programmes en suppression logique ; les relations de l'historique les chargent quand même
+    (`withTrashed()`).
+- **Données de référence** : `database/seeders/ReferenceData.php`, identifiants fixes (jamais renumérotés).
+  Le seed est idempotent : un deuxième passage n'écrit rien, et `deleted_at` n'est jamais modifié.
+
 ### Tests
 
 - **Base** : Pest sur PostgreSQL réel, base `flowlift_test` remise à zéro entre les tests, jamais SQLite.
 - **Helpers** (`tests/Pest.php`) :
   - `actingAsUser()` : client authentifié ;
   - `countQueries(fn () => …)` : nombre de requêtes SQL, pour les tests anti-N+1 ;
-  - `assertProblem($response, $status, $code)` : vérifie un ProblemDetails complet.
+  - `assertProblem($response, $status, $code)` : vérifie un ProblemDetails complet ;
+  - `assertViolates(fn () => …, $sqlState, $contrainte)` : vérifie la contrainte PostgreSQL violée.
 - **Correspondance avec la version C#** : chaque test porté indique en commentaire le nom de sa méthode C#
   (voir la liste en fin de chaque fichier de `docs/spec`).
 
