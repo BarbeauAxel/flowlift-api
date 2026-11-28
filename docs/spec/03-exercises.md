@@ -188,6 +188,35 @@ devient invisible, même pour son créateur, mais reste chargé dans l'historiqu
 
 Voir aussi `GET /exercises/{id}/last-performance` dans 06-sessions.md.
 
+## Version Laravel
+
+Mêmes routes, mêmes réponses, mêmes codes. Points d'implémentation et écarts :
+
+- **Règles centralisées** :
+  - visibilité : portée `Exercise::visibleTo($userId)` (avec `SoftDeletes`) ;
+  - modification : `ExercisePolicy::update` (créateur, ou global avec `exercises.manage_global`) ;
+  - libellés : `TagVisibility` (04-tags-metrics.md).
+- **Coût SQL** :
+  - liste : deux requêtes, comme en C# ;
+  - détail : **une seule requête** (trois en C#) : photos et créateur sont des sous-requêtes de la même
+    projection (`ExerciseProjection`). La réponse est identique.
+- **Ordres de départage** : libellés, métriques et photos ont en plus l'Id comme dernier critère de tri. La
+  réponse ne change que pour des ex aequo, que la version C# laissait dans un ordre indéterminé.
+- **`tagIds` en query string** : lu dans la query string brute (PHP ne garde que la dernière valeur d'une clé
+  répétée sans `[]`). Le filtre « tous ces libellés » est écrit comme un `EXISTS` par libellé, avec le même
+  résultat.
+- **Erreurs de type** : un GUID invalide (`tagIds=abc`, `metricIds: ["x"]`), un booléen ou un entier mal typé
+  (`"isPublic": "oui"`, `"difficulty": "2"`) donnent un 400 de **validation** avec la clé du champ (`tagIds[0]`).
+  La version C# répondait un 400 de liaison, sans `errors`.
+- **Longueur du nom** : comptée en caractères Unicode, comme PostgreSQL, et non en unités UTF-16 comme .NET. Un
+  nom de 128 émojis est donc accepté.
+- **Concurrence des likes** : le test lance **40 processus PHP séparés**, chacun avec sa connexion PostgreSQL, qui
+  passent par le vrai noyau HTTP et partent ensemble (barrière). La version C# envoyait 40 requêtes en parallèle
+  dans le même processus. Ce test (`tests/Concurrency`) valide ses données en base hors transaction, puis les
+  supprime.
+- **Test « exercice utilisé par d'autres »** : le programme est créé par factory, et « reste chargé » est vérifié
+  sur la relation Eloquent. La route des programmes arrive avec la phase des programmes.
+
 ## Règles sans test
 
 - **Codes** : `global_must_be_public` (repasser un exercice global en privé).

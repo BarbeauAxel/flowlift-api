@@ -1,15 +1,15 @@
 <?php
 
-namespace App\Http\Requests\Me;
+namespace App\Http\Requests;
 
-use App\Http\Requests\ApiRequest;
 use Illuminate\Http\UploadedFile;
 
 /**
- * PUT /me/avatar : multipart/form-data, un seul champ fichier « file ». Absent → 400. La taille (5 Mo, 413
- * file_too_large) et le format (400 unsupported_image_type) sont contrôlés par ImageUploads.
+ * Envoi d'image (PUT /me/avatar, PUT /exercises/{id}/image) : multipart/form-data, un seul champ fichier
+ * « file ». Absent → 400. La taille (5 Mo, 413 file_too_large) et le format (400 unsupported_image_type) sont
+ * contrôlés par ImageUploads.
  */
-final class AvatarRequest extends ApiRequest
+final class ImageUploadRequest extends ApiRequest
 {
     protected bool $requiresBody = false; // multipart, pas de JSON
 

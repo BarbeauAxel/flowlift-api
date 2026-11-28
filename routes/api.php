@@ -1,11 +1,14 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ExerciseController;
 use App\Http\Controllers\FileController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\MeasurementController;
 use App\Http\Controllers\MeController;
+use App\Http\Controllers\MetricController;
 use App\Http\Controllers\PingController;
+use App\Http\Controllers\TagController;
 use App\Http\Middleware\LimitRequestBodySize;
 use App\Http\Middleware\ParseMultipartBody;
 use App\Services\Images\ImageUploads;
@@ -67,4 +70,30 @@ Route::middleware('auth:sanctum')->group(function (): void {
             Route::delete('/{id}', 'destroy')->whereUuid('id')->name('destroy');
         });
     });
+
+    // Bibliothèque d'exercices (docs/spec/03-exercises.md). GET /exercises/{id}/last-performance : séances (L7).
+    Route::controller(ExerciseController::class)->prefix('exercises')->name('exercises.')->group(function (): void {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::get('/{id}', 'show')->whereUuid('id')->name('show');
+        Route::patch('/{id}', 'update')->whereUuid('id')->name('update');
+        Route::delete('/{id}', 'destroy')->whereUuid('id')->name('destroy');
+        Route::put('/{id}/like', 'like')->whereUuid('id')->name('like');
+        Route::delete('/{id}/like', 'unlike')->whereUuid('id')->name('unlike');
+        // Envoi d'image : corps jusqu'à 5 Mo + 64 Ko, multipart lu aussi en PUT.
+        Route::put('/{id}/image', 'setImage')->whereUuid('id')->name('image.update')
+            ->withoutMiddleware(LimitRequestBodySize::class)
+            ->middleware([LimitRequestBodySize::class.':'.ImageUploads::MAX_REQUEST_BYTES, ParseMultipartBody::class]);
+        Route::delete('/{id}/image', 'deleteImage')->whereUuid('id')->name('image.destroy');
+    });
+
+    // Libellés et métriques (docs/spec/04-tags-metrics.md).
+    Route::controller(TagController::class)->prefix('tags')->name('tags.')->group(function (): void {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::patch('/{id}', 'update')->whereUuid('id')->name('update');
+        Route::delete('/{id}', 'destroy')->whereUuid('id')->name('destroy');
+    });
+
+    Route::get('/metrics', MetricController::class)->name('metrics.index');
 });

@@ -101,6 +101,20 @@ Jeton exigé. 200, un tableau `[{ "id", "key", "label", "unit" }]`, trié par `k
 | `tag_required_by_exercise` | 409 | Suppression du dernier libellé d'un exercice |
 | `invalid_tags` | 400 | Libellé inaccessible posé sur un contenu (exercices, programmes, séances) |
 
+## Version Laravel
+
+Mêmes routes, mêmes réponses, mêmes codes. Points d'implémentation :
+
+- **Règle centralisée** : `App\Support\Visibility\TagVisibility`, utilisée de trois façons :
+  - portée Eloquent `Tag::visibleTo($userId)` ;
+  - condition SQL `TagVisibility::sql('t')`, pour les projections et le filtre `tagIds` ;
+  - `TagVisibility::resolve()`, pour poser des libellés (`invalid_tags`).
+- **`type` dans un corps JSON** : nom sans tenir compte de la casse (`"equipment"`) ou entier (`2`), comme
+  `JsonStringEnumConverter`. En query string (`GET /tags?type=`), nom exact ou entier.
+- **Course sur l'index unique** : l'insertion a lieu dans un point de sauvegarde, et l'échec est traduit en
+  `tag_exists` (testé).
+- **Suppression** : le contrôle des exercices bloquants puis la suppression ne sont pas atomiques, comme en C#.
+
 ## Règles sans test
 
 - **Codes** : `tag_not_found` (le 404 est testé, pas son `code`).

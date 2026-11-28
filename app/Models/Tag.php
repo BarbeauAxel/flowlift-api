@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Enums\TagType;
+use App\Support\Visibility\TagVisibility;
 use Carbon\CarbonImmutable;
 use Database\Factories\TagFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -36,6 +38,16 @@ final class Tag extends Entity
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];
+    }
+
+    /**
+     * Libellés visibles par $userId : globaux et les siens ({@see TagVisibility}).
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeVisibleTo(Builder $query, string $userId): void
+    {
+        $query->whereRaw(TagVisibility::sql('tags'), [$userId]);
     }
 
     /** @return BelongsTo<User, $this> */

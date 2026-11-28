@@ -13,7 +13,8 @@ cas de doute, la spec fait foi ; si elle est muette, le code sous `csharp-v1` tr
 | L2 | Tables métier (schéma identique à la version C#), modèles, seed des données de référence | ✅ |
 | L3 | Authentification : `/auth/*`, jetons Sanctum + refresh tokens, Google, permissions, rate limiting | ✅ |
 | L4 | Profil `/me`, mesures, statistiques, avatar (traitement des images), suppression du compte | ✅ |
-| L5+ | Exercices, programmes, séances | à venir |
+| L5 | Bibliothèque d'exercices (visibilité, likes, image), libellés `/tags`, métriques `/metrics` | ✅ |
+| L6+ | Programmes, séances | à venir |
 
 ## Prérequis
 
@@ -150,6 +151,18 @@ app/
 - **Google** : `GOOGLE_CLIENT_IDS` (vide : tout refusé), vérification via `GoogleTokenVerifier`.
 - **Planification** : purge des refresh tokens à 3 h UTC ; en production, lancer `php artisan schedule:work`.
 
+### Visibilité et droits
+
+- **Exercices** : `Exercise::query()->visibleTo($userId)` (non supprimé ET global, public ou à moi). Un exercice
+  invisible répond **404**, jamais 403. La modification passe par `ExercisePolicy` (`EditableExercise::find` : 404,
+  puis 403 `exercise_forbidden`).
+- **Libellés** : `TagVisibility` (globaux et les miens), partout où un contenu expose ses libellés, dans les
+  filtres `tagIds`, et pour poser des libellés (`TagVisibility::resolve`, `invalid_tags`).
+- **Projections sans N+1** : libellés, métriques, image et `likedByMe` sont des sous-requêtes `json_agg` de la
+  même requête (`ExerciseProjection`).
+- **Compteurs** : jamais de lecture suivie d'une écriture (`INSERT … ON CONFLICT DO NOTHING`, puis
+  `likes_count = likes_count ± 1` dans la même transaction).
+
 ### Images et fichiers
 
 - **Stockage local uniquement** (pas de Cloudflare R2) : disque `pictures`, dossier `FLOWLIFT_STORAGE_PATH`
@@ -164,8 +177,14 @@ app/
 ### Tests
 
 - **Base** : Pest sur PostgreSQL réel, base `flowlift_test` remise à zéro entre les tests, jamais SQLite.
+- **Concurrence** (`tests/Concurrency`) :
+  - pas de transaction de test : les données sont validées en base, puis supprimées par le test ;
+  - les requêtes partent de processus PHP séparés (`tests/Support/http-worker.php`, vrai noyau HTTP), ensemble.
 - **Helpers** (`tests/Pest.php`) :
   - `actingAsUser($user = null)` : client authentifié (jeton simulé, avec les rôles de l'utilisateur) ;
+  - `newUser($admin = false)` : utilisateur avec un vrai jeton d'accès (`['id', 'username', 'token']`) ;
+  - `postExercise()`, `createExercise()`, `getExercise()`, `listExercises()`, `createTag()` : appels de l'API des
+    exercices et des libellés ;
   - `api($method, $uri, $data, $accessToken)`, `registerUser()`, `postLogin()`, `postRefresh()` : appels réels de
     l'API d'authentification ;
   - `fakeGoogle()` : vérificateur Google simulé (`->issue(new GoogleIdentity(...))`) ;

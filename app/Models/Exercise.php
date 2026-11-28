@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Carbon\CarbonImmutable;
 use Database\Factories\ExerciseFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -56,6 +57,22 @@ final class Exercise extends Entity
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];
+    }
+
+    /**
+     * LA règle de visibilité des exercices (ExerciseVisibility en C#) : non supprimé (portée SoftDeletes) ET
+     * (global OU public OU créé par $userId). Toute route qui lit, modifie, like ou illustre un exercice part de
+     * là : un exercice invisible répond 404 exercise_not_found, jamais 403. La modification, elle, passe par
+     * ExercisePolicy.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeVisibleTo(Builder $query, string $userId): void
+    {
+        $query->where(fn (Builder $visible) => $visible
+            ->where('exercises.is_global', true)
+            ->orWhere('exercises.is_public', true)
+            ->orWhere('exercises.created_by_user_id', $userId));
     }
 
     /** @return BelongsTo<User, $this> */

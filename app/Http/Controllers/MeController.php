@@ -10,7 +10,7 @@ use App\Actions\Me\GetProfile;
 use App\Actions\Me\GetStats;
 use App\Actions\Me\SetAvatar;
 use App\Actions\Me\UpdateProfile;
-use App\Http\Requests\Me\AvatarRequest;
+use App\Http\Requests\ImageUploadRequest;
 use App\Http\Requests\Me\ChangePasswordRequest;
 use App\Http\Requests\Me\DeleteAccountRequest;
 use App\Http\Requests\Me\UpdateMeRequest;
@@ -76,7 +76,7 @@ final class MeController extends Controller
      * Remplace l'avatar (multipart, champ « file », JPEG/PNG/WebP, 5 Mo maximum ; stocké en WebP 512 px sans
      * métadonnées).
      */
-    public function setAvatar(AvatarRequest $request, SetAvatar $action): JsonResponse
+    public function setAvatar(ImageUploadRequest $request, SetAvatar $action): JsonResponse
     {
         return response()->json(['avatarUrl' => $action->handle($this->account->find($request->user()), $request->upload())]);
     }

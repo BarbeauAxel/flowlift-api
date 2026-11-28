@@ -1,5 +1,6 @@
 <?php
 
+use App\Auth\AuthTokens;
 use App\Auth\Google\GoogleTokenVerifier;
 use App\Models\PersonalAccessToken;
 use App\Models\User;
@@ -27,6 +28,10 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
+
+// Concurrence réelle : sans transaction de test (les autres processus doivent voir les données) ; chaque test
+// migre si besoin et supprime ce qu'il a créé.
+pest()->extend(TestCase::class)->in('Concurrency');
 
 /** Le test courant (Pest 5 le renvoie enveloppé dans un HigherOrderTapProxy). */
 function currentTest(): TestCase
@@ -236,4 +241,73 @@ function assertProblem(TestResponse $response, int $status, ?string $code = null
     }
 
     return $problem;
+}
+
+/**
+ * Utilisateur avec un vrai jeton d'accès (CreateUserAsync, ou CreateAdminAsync avec $admin, en C#).
+ *
+ * @return array{id: string, username: string, token: string}
+ */
+function newUser(bool $admin = false): array
+{
+    $user = User::factory()->create();
+    $user->roles()->attach($admin ? [ReferenceData::ROLE_USER, ReferenceData::ROLE_ADMIN] : [ReferenceData::ROLE_USER]);
+
+    return ['id' => $user->id, 'username' => $user->username, 'token' => app(AuthTokens::class)->issue($user)->accessToken];
+}
+
+/**
+ * POST /exercises (ExerciseApi.PostExerciseAsync en C#) : par défaut le libellé Pectoraux et la métrique Poids.
+ *
+ * @param  list<string>|null  $tagIds
+ * @param  list<string>|null  $metricIds
+ */
+function postExercise(string $token, string $label, ?array $tagIds = null, ?array $metricIds = null, bool $isPublic = false, bool $isGlobal = false, int $difficulty = 2): TestResponse
+{
+    return api('POST', '/exercises', [
+        'label' => $label,
+        'difficulty' => $difficulty,
+        'tagIds' => $tagIds ?? [ReferenceData::TAG_CHEST],
+        'metricIds' => $metricIds ?? [ReferenceData::METRIC_WEIGHT],
+        'isPublic' => $isPublic,
+        'isGlobal' => $isGlobal,
+    ], $token);
+}
+
+/**
+ * Crée un exercice (201) et renvoie son détail (ExerciseApi.CreateExerciseAsync en C#).
+ *
+ * @param  list<string>|null  $tagIds
+ * @param  list<string>|null  $metricIds
+ * @return array<string, mixed>
+ */
+function createExercise(string $token, string $label, ?array $tagIds = null, ?array $metricIds = null, bool $isPublic = false, bool $isGlobal = false): array
+{
+    /** @var array<string, mixed> */
+    return postExercise($token, $label, $tagIds, $metricIds, $isPublic, $isGlobal)->assertCreated()->json();
+}
+
+/** @return array<string, mixed> détail d'un exercice (200) */
+function getExercise(string $token, string $id): array
+{
+    /** @var array<string, mixed> */
+    return api('GET', "/exercises/{$id}", accessToken: $token)->assertOk()->json();
+}
+
+/** @return array{items: list<array<string, mixed>>, page: int, pageSize: int, totalCount: int} */
+function listExercises(string $token, string $queryString): array
+{
+    /** @var array{items: list<array<string, mixed>>, page: int, pageSize: int, totalCount: int} */
+    return api('GET', "/exercises?{$queryString}", accessToken: $token)->assertOk()->json();
+}
+
+/**
+ * Crée un libellé (201) et le renvoie (ExerciseWriteTests.CreateTagAsync en C#).
+ *
+ * @return array{id: string, label: string, type: string, isGlobal: bool}
+ */
+function createTag(string $token, string $label, string $type = 'Other', bool $isGlobal = false): array
+{
+    /** @var array{id: string, label: string, type: string, isGlobal: bool} */
+    return api('POST', '/tags', ['label' => $label, 'type' => $type, 'isGlobal' => $isGlobal], $token)->assertCreated()->json();
 }
