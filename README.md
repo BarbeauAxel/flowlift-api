@@ -11,7 +11,8 @@ cas de doute, la spec fait foi ; si elle est muette, le code sous `csharp-v1` tr
 | --- | --- | --- |
 | L1 | Socle : erreurs RFC 9457, validation, pagination, X-Request-Id, logs, `/health`, `/ping` | ✅ |
 | L2 | Tables métier (schéma identique à la version C#), modèles, seed des données de référence | ✅ |
-| L3+ | Auth, profil, exercices, programmes, séances | à venir |
+| L3 | Authentification : `/auth/*`, jetons Sanctum + refresh tokens, Google, permissions, rate limiting | ✅ |
+| L4+ | Profil, exercices, programmes, séances | à venir |
 
 ## Prérequis
 
@@ -133,11 +134,29 @@ app/
 - **Données de référence** : `database/seeders/ReferenceData.php`, identifiants fixes (jamais renumérotés).
   Le seed est idempotent : un deuxième passage n'écrit rien, et `deleted_at` n'est jamais modifié.
 
+### Authentification
+
+- **Jeton d'accès** : Sanctum, opaque, 15 min (`expires_at`), rôles en `abilities` (`role:admin`). Écart avec
+  le JWT de la version C# : voir [docs/spec/01-auth.md](docs/spec/01-auth.md).
+- **Refresh token** : table `refresh_tokens`, rotation sous verrou (`SELECT … FOR UPDATE`), détection de vol
+  (`app/Actions/Auth`).
+- **Permissions** : `->middleware('permission:exercises.manage_global')` après `auth:sanctum` ;
+  `PermissionResolver::allows()` dans une Action (table rôle → permissions en cache 5 min).
+- **Rate limiting** : `rate.limit:auth` (10/min par IP) et `rate.limit:username_availability` (60/min), compteurs
+  en base. Derrière un reverse proxy : `TRUSTED_PROXIES`.
+- **Mots de passe** : bcrypt ; les hashes ASP.NET Identity v2/v3 de la version C# sont vérifiés puis recalculés
+  à la connexion.
+- **Google** : `GOOGLE_CLIENT_IDS` (vide : tout refusé), vérification via `GoogleTokenVerifier`.
+- **Planification** : purge des refresh tokens à 3 h UTC ; en production, lancer `php artisan schedule:work`.
+
 ### Tests
 
 - **Base** : Pest sur PostgreSQL réel, base `flowlift_test` remise à zéro entre les tests, jamais SQLite.
 - **Helpers** (`tests/Pest.php`) :
-  - `actingAsUser()` : client authentifié ;
+  - `actingAsUser($user = null)` : client authentifié (jeton simulé, avec les rôles de l'utilisateur) ;
+  - `api($method, $uri, $data, $accessToken)`, `registerUser()`, `postLogin()`, `postRefresh()` : appels réels de
+    l'API d'authentification ;
+  - `fakeGoogle()` : vérificateur Google simulé (`->issue(new GoogleIdentity(...))`) ;
   - `countQueries(fn () => …)` : nombre de requêtes SQL, pour les tests anti-N+1 ;
   - `assertProblem($response, $status, $code)` : vérifie un ProblemDetails complet ;
   - `assertViolates(fn () => …, $sqlState, $contrainte)` : vérifie la contrainte PostgreSQL violée.

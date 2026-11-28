@@ -17,6 +17,10 @@ return [
 
     'default' => env('CACHE_STORE', 'database'),
 
+    // Store des compteurs de rate limiting : la base, partagée entre les instances de l'API (même en test, où
+    // le cache par défaut est « array »).
+    'limiter' => env('CACHE_LIMITER_STORE', 'database'),
+
     /*
     |--------------------------------------------------------------------------
     | Cache Stores

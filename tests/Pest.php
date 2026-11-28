@@ -1,13 +1,19 @@
 <?php
 
-use Illuminate\Contracts\Auth\Authenticatable;
+use App\Auth\Google\GoogleTokenVerifier;
+use App\Models\PersonalAccessToken;
+use App\Models\User;
+use Database\Seeders\ReferenceData;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use Pest\Support\HigherOrderTapProxy;
-use Tests\Support\TestUser;
+use Tests\Support\FakeGoogleTokenVerifier;
 use Tests\TestCase;
 
 /*
@@ -19,18 +25,117 @@ pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
 
-/**
- * Client authentifié (jeton Bearer Sanctum simulé) : actingAsUser()->getJson('/me').
- * Sans argument, un utilisateur de test non enregistré ; en phase L3, passer un App\Models\User.
- */
-function actingAsUser(?Authenticatable $user = null): TestCase
+/** Le test courant (Pest 5 le renvoie enveloppé dans un HigherOrderTapProxy). */
+function currentTest(): TestCase
 {
     $current = test();
-    /** @var TestCase $test Pest 5 renvoie le test courant enveloppé dans un HigherOrderTapProxy */
-    $test = $current instanceof HigherOrderTapProxy ? $current->target : $current;
-    Sanctum::actingAs($user ?? TestUser::make(), ['*'], 'sanctum');
 
-    return $test;
+    /** @var TestCase */
+    return $current instanceof HigherOrderTapProxy ? $current->target : $current;
+}
+
+/**
+ * Client authentifié sans passer par /auth (jeton Sanctum simulé) : actingAsUser()->getJson('/me').
+ * Sans argument, un nouvel utilisateur avec le rôle « user ». Le jeton porte les rôles de l'utilisateur, comme un
+ * vrai jeton d'accès (« role:admin ») : jamais « * », qui accorderait toutes les permissions.
+ */
+function actingAsUser(?User $user = null): TestCase
+{
+    if ($user === null) {
+        $user = User::factory()->create();
+        $user->roles()->attach(ReferenceData::ROLE_USER);
+    }
+
+    $roles = $user->roles()->pluck('name')->map(fn (string $role): string => PersonalAccessToken::ROLE_ABILITY_PREFIX.$role)->all();
+    Sanctum::actingAs($user, $roles, 'sanctum');
+
+    return currentTest();
+}
+
+/** Mot de passe valide des tests (AuthApi.Password en C#). */
+const TEST_PASSWORD = 'Motdepasse1';
+
+/** Suffixe unique (TestData.Unique() en C#). */
+function uniqueSuffix(): string
+{
+    return Str::lower(Str::random(10));
+}
+
+/**
+ * Requête JSON, avec un jeton d'accès le cas échéant. Les guards sont oubliés avant chaque appel : sinon
+ * l'utilisateur authentifié par une requête précédente du même test serait réutilisé.
+ *
+ * @param  array<string, mixed>  $data
+ */
+function api(string $method, string $uri, array $data = [], ?string $accessToken = null): TestResponse
+{
+    app('auth')->forgetGuards();
+    $test = currentTest();
+    $headers = $accessToken === null ? [] : ['Authorization' => 'Bearer '.$accessToken];
+
+    return $test->json($method, $uri, $data, $headers);
+}
+
+/** POST /auth/register. */
+function postRegister(string $email, string $username, string $password = TEST_PASSWORD): TestResponse
+{
+    return api('POST', '/auth/register', ['email' => $email, 'username' => $username, 'password' => $password]);
+}
+
+/**
+ * Inscrit un utilisateur unique et renvoie ses jetons (RegisterAsync en C#).
+ *
+ * @return array{accessToken: string, accessTokenExpiresAt: string, refreshToken: string, refreshTokenExpiresAt: string, user: array{id: string, username: string, email: string}}
+ */
+function registerUser(?string $email = null, ?string $username = null): array
+{
+    $suffix = uniqueSuffix();
+    $response = postRegister($email ?? "{$suffix}@example.com", $username ?? "user_{$suffix}")->assertCreated();
+
+    /** @var array{accessToken: string, accessTokenExpiresAt: string, refreshToken: string, refreshTokenExpiresAt: string, user: array{id: string, username: string, email: string}} */
+    return $response->json();
+}
+
+/** POST /auth/login. */
+function postLogin(string $email, string $password = TEST_PASSWORD): TestResponse
+{
+    return api('POST', '/auth/login', ['email' => $email, 'password' => $password]);
+}
+
+/** POST /auth/refresh. */
+function postRefresh(string $refreshToken): TestResponse
+{
+    return api('POST', '/auth/refresh', ['refreshToken' => $refreshToken]);
+}
+
+/** POST /auth/logout, avec un jeton d'accès le cas échéant. */
+function postLogout(string $refreshToken, ?string $accessToken = null): TestResponse
+{
+    return api('POST', '/auth/logout', ['refreshToken' => $refreshToken], $accessToken);
+}
+
+/**
+ * Routes protégées ajoutées uniquement dans les tests (AuthTestEndpointsStartupFilter en C#) : auth:sanctum et
+ * la permission s'y appliquent comme sur une route de l'API.
+ */
+const TEST_ME_PATH = '/_test/auth/me';
+const TEST_MANAGE_GLOBAL_PATH = '/_test/auth/manage-global';
+
+function registerAuthTestRoutes(): void
+{
+    Route::middleware(['api', 'auth:sanctum'])->group(function (): void {
+        Route::get(TEST_ME_PATH, fn (Request $request): array => ['id' => $request->user()?->getAuthIdentifier()]);
+        Route::get(TEST_MANAGE_GLOBAL_PATH, fn (): string => 'ok')->middleware('permission:exercises.manage_global');
+    });
+}
+
+/** Vérificateur Google simulé, lié dans le container pour le test courant. */
+function fakeGoogle(): FakeGoogleTokenVerifier
+{
+    $fake = new FakeGoogleTokenVerifier;
+    app()->instance(GoogleTokenVerifier::class, $fake);
+
+    return $fake;
 }
 
 /**

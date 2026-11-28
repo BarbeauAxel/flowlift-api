@@ -54,6 +54,23 @@ L'ordre des champs est vérifié par un test.
 - **Rôles** : ils sont lus dans le jeton. Un changement de rôle s'applique donc au jeton suivant (au plus
   15 min plus tard).
 
+### Access token — version Laravel (écart assumé)
+
+La réécriture Laravel n'émet **pas de JWT** : le jeton d'accès est un **jeton Sanctum opaque** (table
+`personal_access_tokens`, valeur `{id}|{48 caractères}`, seul son hash SHA-256 est stocké).
+
+- **Opaque** : le client ne doit rien lire dans le jeton ; seul `accessTokenExpiresAt` compte. Le jeton ne
+  contient ni e-mail, ni identifiant, ni rôle.
+- **Durée** : `AUTH_ACCESS_TOKEN_MINUTES` (15), portée par le jeton lui-même (`expires_at`). Le jeton est
+  accepté jusqu'à l'instant exact d'expiration, sans la tolérance de 30 s du JWT : c'est le serveur qui l'a émis
+  qui le vérifie, avec la même horloge.
+- **Rôles** : rangés dans les `abilities` du jeton (`role:user`, `role:admin`) à l'émission. Comme avec les
+  claims `role`, un changement de rôle s'applique au jeton suivant.
+- **Révocable** : `POST /auth/logout` supprime aussi le jeton d'accès de la requête s'il est valide (en plus de
+  la révocation du refresh token, ci-dessous). Un JWT, lui, restait valable jusqu'à son expiration.
+- **Inchangé** : la forme de `AuthResponse`, les durées, les codes d'erreur, et toutes les règles du refresh
+  token.
+
 ### Refresh token
 
 - **Valeur** : 64 octets aléatoires encodés en base64url. **Seul le hash SHA-256 (hexadécimal minuscule) est
@@ -122,6 +139,8 @@ L'ordre des champs est vérifié par un test.
 
 - **Corps** : `{ "refreshToken": string }`, mêmes bornes que refresh.
 - **Réponse** : **toujours 204**, même pour un token inconnu.
+- **Version Laravel** : si la requête porte un jeton d'accès valide (`Authorization: Bearer …`), il est
+  supprimé (voir « Access token — version Laravel »).
 - **Selon l'état du token** :
   - **actif** : révoqué ;
   - **déjà remplacé par rotation, depuis moins de 30 s** : c'est son **remplaçant** qui est révoqué (déconnexion

@@ -14,12 +14,20 @@ it('protège par défaut toute route qui n\'est pas explicitement anonyme', func
 
     $unprotected = collect(RouteFacade::getRoutes()->getRoutes())
         ->reject(fn (Route $route): bool => in_array($route->uri(), $anonymous, true))
+        ->reject(fn (Route $route): bool => str_starts_with($route->uri(), 'auth/')) // /auth/* : anonymes (01-auth.md)
         ->reject(fn (Route $route): bool => in_array('auth:sanctum', $route->gatherMiddleware(), true))
         ->map(fn (Route $route): string => implode('|', $route->methods()).' '.$route->uri())
         ->values()
         ->all();
 
     expect($unprotected)->toBe([]);
+});
+
+it('limite le débit de chaque route /auth', function (): void {
+    $routes = collect(RouteFacade::getRoutes()->getRoutes())->filter(fn (Route $route): bool => str_starts_with($route->uri(), 'auth/'));
+
+    expect($routes)->toHaveCount(6)
+        ->and($routes->reject(fn (Route $route): bool => collect($route->gatherMiddleware())->contains(fn (mixed $middleware): bool => is_string($middleware) && str_starts_with($middleware, 'rate.limit:')))->all())->toBe([]);
 });
 
 it('fournit un client authentifié de test', function (): void {

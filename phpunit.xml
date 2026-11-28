@@ -29,6 +29,11 @@
         <env name="LOG_CHANNEL" value="null"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
+        <!-- Limites de débit relevées (comme la version C#) : les tests de rate limiting fixent les leurs. -->
+        <env name="RATE_LIMIT_AUTH_PER_MINUTE" value="1000" force="true"/>
+        <env name="RATE_LIMIT_USERNAME_AVAILABILITY_PER_MINUTE" value="1000" force="true"/>
+        <env name="TRUSTED_PROXIES" value="" force="true"/>
+        <env name="GOOGLE_CLIENT_IDS" value="" force="true"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>

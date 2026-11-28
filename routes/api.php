@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\PingController;
 use Illuminate\Support\Facades\Route;
@@ -20,7 +21,21 @@ Route::prefix('ping')->name('ping.')->group(function (): void {
     Route::post('/echo', [PingController::class, 'echo'])->name('echo');
 });
 
-// ----- Authentifiées (les fonctionnalités arrivent à partir de la phase L2) -----
+// Authentification : 10 requêtes par minute et par IP ; /auth/username-available a son propre compteur (60).
+Route::prefix('auth')->name('auth.')->controller(AuthController::class)->group(function (): void {
+    Route::get('/username-available', 'usernameAvailable')->name('username-available')
+        ->middleware('rate.limit:username_availability');
+
+    Route::middleware('rate.limit:auth')->group(function (): void {
+        Route::post('/register', 'register')->name('register');
+        Route::post('/login', 'login')->name('login');
+        Route::post('/refresh', 'refresh')->name('refresh');
+        Route::post('/logout', 'logout')->name('logout');
+        Route::post('/google', 'google')->name('google');
+    });
+});
+
+// ----- Authentifiées (les fonctionnalités arrivent à partir de la phase L4) -----
 Route::middleware('auth:sanctum')->group(function (): void {
     //
 });

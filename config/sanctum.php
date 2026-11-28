@@ -53,7 +53,10 @@ return [
     |
     */
 
-    'expiration' => null,
+    'expiration' => null, // chaque jeton porte sa propre expiration (expires_at, 15 min : flowlift.tokens)
+
+    // Pas d'écriture de last_used_at à chaque requête authentifiée (aucune écriture en lecture, comme le JWT C#).
+    'last_used_at' => false,
 
     /*
     |--------------------------------------------------------------------------

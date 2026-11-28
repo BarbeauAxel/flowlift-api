@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Auth\Google\GoogleApiTokenVerifier;
+use App\Auth\Google\GoogleTokenVerifier;
+use App\Models\PersonalAccessToken;
 use App\Support\Json;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -16,6 +19,7 @@ use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -27,6 +31,14 @@ class AppServiceProvider extends ServiceProvider
         // Documentation OpenAPI (Scramble) : routes déclarées en local uniquement. Ailleurs, /docs n'existe pas
         // (401 comme toute route inconnue, à l'image de Scalar dans la version C#).
         Scramble::ignoreDefaultRoutes();
+
+        // Vérification des idTokens Google (simulée dans les tests), audiences dans config/google.php.
+        $this->app->singleton(GoogleTokenVerifier::class, function (): GoogleTokenVerifier {
+            /** @var list<string> $clientIds */
+            $clientIds = config('google.client_ids', []);
+
+            return new GoogleApiTokenVerifier($clientIds);
+        });
     }
 
     /**
@@ -48,6 +60,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Hors production : chargement paresseux, attributs inconnus et affectation de masse interdits.
         Model::shouldBeStrict(! $this->app->isProduction());
+
+        // Jetons d'accès Sanctum : dates en UTC avec microsecondes, rôles en « abilities ».
+        Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
 
         $this->seedAfterMigrations();
 
