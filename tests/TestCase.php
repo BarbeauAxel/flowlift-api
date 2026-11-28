@@ -2,8 +2,10 @@
 
 namespace Tests;
 
+use App\Services\Storage\FileStorage;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Storage;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -17,5 +19,8 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         $this->travelTo(CarbonImmutable::parse(self::FIXED_NOW));
+
+        // Stockage des images dans un dossier temporaire, vidé à chaque test (FlowliftApiFactory.StoragePath).
+        Storage::fake(FileStorage::DISK);
     }
 }

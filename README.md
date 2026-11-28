@@ -12,7 +12,8 @@ cas de doute, la spec fait foi ; si elle est muette, le code sous `csharp-v1` tr
 | L1 | Socle : erreurs RFC 9457, validation, pagination, X-Request-Id, logs, `/health`, `/ping` | ✅ |
 | L2 | Tables métier (schéma identique à la version C#), modèles, seed des données de référence | ✅ |
 | L3 | Authentification : `/auth/*`, jetons Sanctum + refresh tokens, Google, permissions, rate limiting | ✅ |
-| L4+ | Profil, exercices, programmes, séances | à venir |
+| L4 | Profil `/me`, mesures, statistiques, avatar (traitement des images), suppression du compte | ✅ |
+| L5+ | Exercices, programmes, séances | à venir |
 
 ## Prérequis
 
@@ -148,6 +149,17 @@ app/
   à la connexion.
 - **Google** : `GOOGLE_CLIENT_IDS` (vide : tout refusé), vérification via `GoogleTokenVerifier`.
 - **Planification** : purge des refresh tokens à 3 h UTC ; en production, lancer `php artisan schedule:work`.
+
+### Images et fichiers
+
+- **Stockage local uniquement** (pas de Cloudflare R2) : disque `pictures`, dossier `FLOWLIFT_STORAGE_PATH`
+  (défaut `storage/app/files`, à mettre sur un volume persistant), servi sans authentification sous `/files`.
+- **Traitement** (`App\Services\Images`) : Intervention Image 3 + Imagick. JPEG, PNG, WebP par signature, 40 Mpx
+  au plus, orientation EXIF appliquée, métadonnées supprimées, 512 px (avatar) ou 1024 px, WebP qualité 80.
+- **Envoi** : `ImageUploads::save($file, ImageProcessor::AVATAR)` ; les fichiers remplacés ou supprimés partent
+  après le commit (`DB::afterCommit`, échec journalisé).
+- **Volume d'entraînement** : `App\Services\TrainingVolume`, toujours dans la requête SQL.
+- **Décimaux** : lus en chaîne exacte, sortis en nombres JSON avec `Json::number()`.
 
 ### Tests
 

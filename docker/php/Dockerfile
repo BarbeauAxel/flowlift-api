@@ -20,8 +20,8 @@ RUN apt-get update \
 
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 
-# memory_limit relevé pour Larastan ; dates en UTC comme en production.
-RUN { echo 'memory_limit=1G'; echo 'date.timezone=UTC'; } > /usr/local/etc/php/conf.d/flowlift.ini
+# memory_limit relevé pour Larastan ; dates en UTC comme en production ; envois d'image de 5 Mo (+ enveloppe).
+RUN { echo 'memory_limit=1G'; echo 'date.timezone=UTC'; echo 'upload_max_filesize=6M'; echo 'post_max_size=6M'; } > /usr/local/etc/php/conf.d/flowlift.ini
 
 ENV COMPOSER_HOME=/tmp/composer
 WORKDIR /app

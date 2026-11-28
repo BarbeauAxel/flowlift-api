@@ -30,6 +30,17 @@ return [
 
     'disks' => [
 
+        // Images envoyées (avatars, images d'exercice, photos de séance) : stockage LOCAL uniquement, sur notre
+        // serveur (pas de Cloudflare R2). Clés « aaaa/mm/<uuid>.webp », servies sans authentification sous
+        // /files (FileController). Chemin configurable : FLOWLIFT_STORAGE_PATH.
+        'pictures' => [
+            'driver' => 'local',
+            'root' => env('FLOWLIFT_STORAGE_PATH') ?: storage_path('app/files'),
+            'serve' => false,
+            'throw' => true,
+            'report' => false,
+        ],
+
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),

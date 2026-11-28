@@ -2,6 +2,7 @@
 
 namespace App\Http\Problems;
 
+use App\Actions\Me\CurrentAccount;
 use App\Exceptions\AppException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
@@ -109,6 +110,17 @@ final class ProblemRenderer
     private static function unauthorized(Request $request): JsonResponse
     {
         $error = $request->bearerToken() !== null ? 'Bearer error="invalid_token"' : 'Bearer';
+
+        // Jeton valide d'un compte supprimé (voir AppServiceProvider) : l'appli doit déconnecter.
+        if ($request->attributes->get(CurrentAccount::ACCOUNT_NOT_FOUND) === true) {
+            return ProblemDetails::response(
+                $request,
+                401,
+                CurrentAccount::ACCOUNT_NOT_FOUND_DETAIL,
+                ['code' => CurrentAccount::ACCOUNT_NOT_FOUND],
+                ['WWW-Authenticate' => $error],
+            );
+        }
 
         return ProblemDetails::response($request, 401, headers: ['WWW-Authenticate' => $error]);
     }

@@ -207,6 +207,24 @@ Il n'y a pas d'antiforgery sur ces routes : l'authentification se fait par jeton
   - URL publique : `Storage:R2:PublicBaseUrl` + `/` + clé ;
   - supprimer un objet absent n'est pas une erreur.
 
+### Version Laravel : stockage local uniquement (écart assumé)
+
+- **Pas de Cloudflare R2** : tout est hébergé sur notre serveur. Le fournisseur `R2` et sa configuration
+  (`Storage__R2__*`) n'existent pas dans la version Laravel. Les **3 tests `R2FileStorageTests`** de la version C#
+  sont **abandonnés volontairement** (voir la liste en fin de fichier).
+- **Disque** : disque Laravel `pictures` (driver `local`), dossier `FLOWLIFT_STORAGE_PATH` (défaut
+  `storage/app/files`). À placer sur un volume persistant et sauvegardé en production.
+- **URL publique** : `FLOWLIFT_STORAGE_PUBLIC_BASE_URL` (défaut `/files`, relative ou absolue) + `/` + clé.
+- **Service** : `GET /files/{clé}` sans authentification (`FileController`), `Content-Type: image/webp`,
+  `Cache-Control: public, max-age=31536000, immutable`. Un chemin hors du dossier ou un fichier absent donne 404.
+- **Chemins** : toute clé qui sortirait du dossier (chemin absolu, `..` remontant au-dessus de la racine,
+  antislash, octet nul) est refusée (`FileStorage::checked`).
+- **Images** : Intervention Image 3, pilote Imagick (au lieu de SkiaSharp), mêmes règles. ImageMagick complétant un
+  JPEG tronqué au lieu de le refuser, un JPEG est en plus refusé si son marqueur de fin d'image (`FF D9`) ne suit
+  pas son dernier segment de données (`FF DA`).
+- **Envoi en `PUT`** : PHP ne lit le multipart que pour `POST` ; le corps des `PUT` multipart est lu avec
+  `request_parse_body()` (PHP 8.4). `upload_max_filesize` et `post_max_size` sont à 6 Mo.
+
 ## Reverse proxy
 
 - **Désactivé par défaut**. `ForwardedHeaders:Enabled=true` fait lire `X-Forwarded-For` et `X-Forwarded-Proto`,
@@ -379,6 +397,6 @@ Ces règles transversales sont dans le code mais aucun test ne les vérifie.
 - Production startup is refused with a clear message when secrets are missing — `ProductionConfigurationTests.Production_startup_is_refused_with_a_clear_message_when_secrets_are_missing`
 - Complete configuration has nothing missing — `ProductionConfigurationTests.Complete_configuration_has_nothing_missing`
 - Enabling forwarded headers without trusted proxies is reported — `ProductionConfigurationTests.Enabling_forwarded_headers_without_trusted_proxies_is_reported`
-- Save stores the object with its type and cache headers then delete removes it — `R2FileStorageTests.Save_stores_the_object_with_its_type_and_cache_headers_then_delete_removes_it`
-- Deleting a missing object is silent — `R2FileStorageTests.Deleting_a_missing_object_is_silent`
-- Api with provider r2 stores avatars in the bucket without changing business code — `R2FileStorageTests.Api_with_provider_r2_stores_avatars_in_the_bucket_without_changing_business_code`
+- Save stores the object with its type and cache headers then delete removes it — `R2FileStorageTests.Save_stores_the_object_with_its_type_and_cache_headers_then_delete_removes_it` — **abandonné en Laravel (pas de R2)**
+- Deleting a missing object is silent — `R2FileStorageTests.Deleting_a_missing_object_is_silent` — **abandonné en Laravel (pas de R2)**
+- Api with provider r2 stores avatars in the bucket without changing business code — `R2FileStorageTests.Api_with_provider_r2_stores_avatars_in_the_bucket_without_changing_business_code` — **abandonné en Laravel (pas de R2)**

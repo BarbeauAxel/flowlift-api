@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Route as RouteFacade;
 */
 
 it('protège par défaut toute route qui n\'est pas explicitement anonyme', function (): void {
-    $anonymous = ['health', 'ping', 'ping/echo'];
+    $anonymous = ['health', 'ping', 'ping/echo', 'files/{key}'];
 
     $unprotected = collect(RouteFacade::getRoutes()->getRoutes())
         ->reject(fn (Route $route): bool => in_array($route->uri(), $anonymous, true))

@@ -23,4 +23,22 @@ final class Json
 
         return $utc->format('Y-m-d\TH:i:s').($fraction === '' ? '' : '.'.$fraction).'+00:00';
     }
+
+    /**
+     * Décimal lu en base sous forme de chaîne exacte (« 80.50 », « 2140.000 ») → NOMBRE JSON, sans zéros inutiles
+     * (80.5, 2140), comme un decimal de la version C# : un entier si la valeur est entière, sinon un flottant.
+     */
+    public static function number(string|int|float $value): int|float
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+
+        $string = is_float($value) ? (string) $value : $value;
+        if (str_contains($string, '.')) {
+            $string = rtrim(rtrim($string, '0'), '.');
+        }
+
+        return preg_match('/^-?\d+$/', $string) === 1 ? (int) $string : (float) $string;
+    }
 }

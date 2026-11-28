@@ -3,12 +3,15 @@
 use App\Auth\Google\GoogleTokenVerifier;
 use App\Models\PersonalAccessToken;
 use App\Models\User;
+use App\Services\Storage\FileStorage;
 use Database\Seeders\ReferenceData;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
@@ -127,6 +130,30 @@ function registerAuthTestRoutes(): void
         Route::get(TEST_ME_PATH, fn (Request $request): array => ['id' => $request->user()?->getAuthIdentifier()]);
         Route::get(TEST_MANAGE_GLOBAL_PATH, fn (): string => 'ok')->middleware('permission:exercises.manage_global');
     });
+}
+
+/**
+ * PUT multipart d'un fichier « file » (TestImages.UploadAsync en C#), avec un jeton d'accès.
+ * Sans $field : aucun fichier, un champ texte « autre » à la place.
+ */
+function uploadImage(string $uri, string $bytes, string $accessToken, string $fileName = 'photo.bin', string $contentType = 'application/octet-stream', ?string $field = 'file'): TestResponse
+{
+    app('auth')->forgetGuards();
+    $file = UploadedFile::fake()->createWithContent($fileName, $bytes)->mimeType($contentType);
+    $data = $field === null ? ['autre' => 'x'] : [$field => $file];
+
+    return currentTest()->withHeader('Authorization', 'Bearer '.$accessToken)->put($uri, $data, ['Accept' => 'application/json']);
+}
+
+/** Contenu d'un fichier du stockage des images (FlowliftApiFactory.StoredFile en C#). */
+function storedFile(string $key): string
+{
+    return (string) Storage::disk(FileStorage::DISK)->get($key);
+}
+
+function storedFileExists(string $key): bool
+{
+    return Storage::disk(FileStorage::DISK)->exists($key);
 }
 
 /** Vérificateur Google simulé, lié dans le container pour le test courant. */

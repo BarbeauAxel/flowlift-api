@@ -37,6 +37,12 @@ return [
         'username_availability' => (int) env('RATE_LIMIT_USERNAME_AVAILABILITY_PER_MINUTE', 60),
     ],
 
+    // Fichiers envoyés (disque « pictures » de config/filesystems.php) : préfixe des URL publiques, relatif
+    // (« /files ») ou absolu (« https://api.flowlift.app/files »).
+    'storage' => [
+        'public_base_url' => env('FLOWLIFT_STORAGE_PUBLIC_BASE_URL') ?: '/files',
+    ],
+
     // Purge nocturne des refresh tokens (3 h UTC), section « RefreshTokenPurge ».
     'refresh_token_purge' => [
         'enabled' => (bool) env('REFRESH_TOKEN_PURGE_ENABLED', true),

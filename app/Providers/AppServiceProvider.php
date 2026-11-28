@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Actions\Me\CurrentAccount;
 use App\Auth\Google\GoogleApiTokenVerifier;
 use App\Auth\Google\GoogleTokenVerifier;
 use App\Models\PersonalAccessToken;
@@ -63,6 +64,20 @@ class AppServiceProvider extends ServiceProvider
 
         // Jetons d'accès Sanctum : dates en UTC avec microsecondes, rôles en « abilities ».
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
+
+        // Jeton encore valide d'un compte disparu : refusé (401) sur TOUTE route, avec le code account_not_found
+        // pour que l'appli déconnecte (ProblemRenderer). La suppression du compte supprime aussi ses jetons.
+        Sanctum::authenticateAccessTokensUsing(function (PersonalAccessToken $token, bool $isValid): bool {
+            if ($token->tokenable === null) {
+                if ($token->expires_at === null || ! $token->expires_at->isPast()) {
+                    request()->attributes->set(CurrentAccount::ACCOUNT_NOT_FOUND, true);
+                }
+
+                return false;
+            }
+
+            return $isValid;
+        });
 
         $this->seedAfterMigrations();
 

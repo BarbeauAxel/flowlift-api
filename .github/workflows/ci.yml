@@ -44,7 +44,7 @@ jobs:
           php-version: "8.4"
           extensions: pdo_pgsql, intl, imagick
           coverage: none
-          ini-values: memory_limit=1G, date.timezone=UTC
+          ini-values: memory_limit=1G, date.timezone=UTC, upload_max_filesize=6M, post_max_size=6M
 
       - name: Cache Composer
         uses: actions/cache@v6
@@ -60,6 +60,12 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate
+
+      # Traitement des images (Intervention Image, pilote Imagick) : Imagick avec WebP, JPEG et PNG.
+      - name: Imagick
+        run: |
+          php -r 'echo Imagick::getVersion()["versionString"], PHP_EOL;'
+          php -r 'foreach (["WEBP", "JPEG", "PNG"] as $f) { if (! in_array($f, Imagick::queryFormats(), true)) { fwrite(STDERR, "Imagick sans $f\n"); exit(1); } } echo "WEBP JPEG PNG ok\n";'
 
       - name: Pint
         run: vendor/bin/pint --test
