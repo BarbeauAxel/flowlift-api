@@ -11,3 +11,8 @@
 *.jpg binary
 *.ico binary
 *.pfx binary
+
+# Diff lisibles (Laravel)
+*.blade.php diff=html
+*.md diff=markdown
+*.php diff=php
