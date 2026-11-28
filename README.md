@@ -15,7 +15,11 @@ cas de doute, la spec fait foi ; si elle est muette, le code sous `csharp-v1` tr
 | L4 | Profil `/me`, mesures, statistiques, avatar (traitement des images), suppression du compte | ✅ |
 | L5 | Bibliothèque d'exercices (visibilité, likes, image), libellés `/tags`, métriques `/metrics` | ✅ |
 | L6 | Programmes `/workouts` (lignes, durée estimée, fork, likes, `/workouts/next`), calendrier de l'utilisateur | ✅ |
-| L7+ | Séances | à venir |
+| L7 | Séances : synchronisation hors ligne, lecture, photo, calendrier, semaine, `last-performance` | ✅ |
+
+**Bilan des tests de la version C#** (listes « Cas de test existants » de `docs/spec`) : 268 cas, dont **262
+portés**, **3 abandonnés** (`R2FileStorageTests`, pas de R2) et **3 restants** (`ProductionConfigurationTests`,
+phase d'hébergement). La suite Laravel compte 552 tests (Feature et Concurrency).
 
 ## Prérequis
 

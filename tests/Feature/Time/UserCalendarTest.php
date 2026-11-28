@@ -64,7 +64,26 @@ it('reads the time zone once per request, from the account already loaded, and f
         ->and($clock->calendar($user))->toBe($clock->calendar($user))
         ->and($clock->calendar($user)->timeZone->getName())->toBe('Asia/Tokyo')
         ->and($clock->calendar($user)->today()->format('Y-m-d'))->toBe('2026-01-15') // 19 h 30 à Tokyo
-        ->and(app(UserClock::class))->toBe($clock); // même instance pendant la requête (scoped)
+        ->and(app(UserClock::class)->calendar($user))->toBe($clock->calendar($user)); // une fois par requête, même via une autre instance
+});
+
+it('builds a new calendar for each request and each user', function () {
+    $paris = newUser();
+    $tokyo = newUser();
+    User::query()->whereKey($tokyo['id'])->update(['time_zone' => 'Asia/Tokyo']);
+    $this->travelTo(CarbonImmutable::parse('2026-01-15T22:30:00Z')); // jeudi 23 h 30 à Paris, vendredi 7 h 30 à Tokyo
+    $parisToken = accessTokenFor(User::query()->findOrFail($paris['id']));
+    $tokyoToken = accessTokenFor(User::query()->findOrFail($tokyo['id']));
+
+    $weekStart = fn (string $token): string => api('GET', '/sessions/week-summary', accessToken: $token)->assertOk()->json('weekStart');
+    $first = $weekStart($parisToken);
+    $this->travelTo(CarbonImmutable::parse('2026-01-18T23:30:00Z')); // lundi 0 h 30 à Paris : semaine suivante
+    $parisToken = accessTokenFor(User::query()->findOrFail($paris['id']));
+    $tokyoToken = accessTokenFor(User::query()->findOrFail($tokyo['id']));
+
+    expect($first)->toBe('2026-01-12')
+        ->and($weekStart($parisToken))->toBe('2026-01-19')
+        ->and($weekStart($tokyoToken))->toBe('2026-01-19');
 });
 
 it('falls back to Europe/Paris for an unknown time zone', function () {

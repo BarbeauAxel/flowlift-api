@@ -8,6 +8,7 @@ use App\Http\Controllers\MeasurementController;
 use App\Http\Controllers\MeController;
 use App\Http\Controllers\MetricController;
 use App\Http\Controllers\PingController;
+use App\Http\Controllers\SessionController;
 use App\Http\Controllers\TagController;
 use App\Http\Controllers\WorkoutController;
 use App\Http\Middleware\LimitRequestBodySize;
@@ -86,6 +87,23 @@ Route::middleware('auth:sanctum')->group(function (): void {
             ->withoutMiddleware(LimitRequestBodySize::class)
             ->middleware([LimitRequestBodySize::class.':'.ImageUploads::MAX_REQUEST_BYTES, ParseMultipartBody::class]);
         Route::delete('/{id}/image', 'deleteImage')->whereUuid('id')->name('image.destroy');
+    });
+    // Pré-remplissage de la séance en cours (06-sessions.md), tag « Exercises ».
+    Route::get('/exercises/{id}/last-performance', [SessionController::class, 'lastPerformance'])->whereUuid('id')->name('exercises.last-performance');
+
+    // Séances (docs/spec/06-sessions.md).
+    Route::controller(SessionController::class)->prefix('sessions')->name('sessions.')->group(function (): void {
+        Route::get('/', 'index')->name('index');
+        Route::get('/calendar', 'calendar')->name('calendar');
+        Route::get('/week-summary', 'weekSummary')->name('week-summary');
+        Route::get('/{id}', 'show')->whereUuid('id')->name('show');
+        Route::put('/{id}', 'sync')->whereUuid('id')->name('sync');
+        Route::delete('/{id}', 'destroy')->whereUuid('id')->name('destroy');
+        // Envoi d'image : corps jusqu'à 5 Mo + 64 Ko, multipart lu aussi en PUT.
+        Route::put('/{id}/photo', 'setPhoto')->whereUuid('id')->name('photo.update')
+            ->withoutMiddleware(LimitRequestBodySize::class)
+            ->middleware([LimitRequestBodySize::class.':'.ImageUploads::MAX_REQUEST_BYTES, ParseMultipartBody::class]);
+        Route::delete('/{id}/photo', 'deletePhoto')->whereUuid('id')->name('photo.destroy');
     });
 
     // Libellés et métriques (docs/spec/04-tags-metrics.md).

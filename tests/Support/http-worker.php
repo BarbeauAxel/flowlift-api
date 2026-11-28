@@ -5,13 +5,14 @@
 | écrit « ready », attend que le fichier $argv[4] existe (barrière : tous les processus partent ensemble), puis
 | envoie UNE requête au vrai noyau HTTP (middlewares, Sanctum, routes) et écrit le statut de la réponse.
 |
-| Usage : php tests/Support/http-worker.php <MÉTHODE> <uri> <jeton d'accès> <fichier de départ>
+| Usage : php tests/Support/http-worker.php <MÉTHODE> <uri> <jeton d'accès> <fichier de départ> [corps JSON]
 */
 
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 
 [, $method, $uri, $accessToken, $startFile] = $argv;
+$body = $argv[5] ?? null; // corps JSON facultatif
 
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
@@ -30,10 +31,12 @@ while (! file_exists($startFile)) {
     usleep(500);
 }
 
-$request = Request::create($uri, $method, server: [
-    'HTTP_AUTHORIZATION' => 'Bearer '.$accessToken,
-    'HTTP_ACCEPT' => 'application/json',
-]);
+$server = ['HTTP_AUTHORIZATION' => 'Bearer '.$accessToken, 'HTTP_ACCEPT' => 'application/json'];
+if ($body !== null) {
+    $server['CONTENT_TYPE'] = 'application/json';
+}
+$request = Request::create($uri, $method, server: $server, content: $body);
 $response = $kernel->handle($request);
 fwrite(STDOUT, 'status:'.$response->getStatusCode()."\n");
+fwrite(STDOUT, 'body:'.base64_encode((string) $response->getContent())."\n");
 $kernel->terminate($request, $response);

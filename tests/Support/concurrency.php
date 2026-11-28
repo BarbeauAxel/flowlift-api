@@ -52,6 +52,19 @@ function cleanUpConcurrency(): void
  */
 function parallelRequests(string $method, string $uri, array $tokens): array
 {
+    return array_column(parallelResponses($method, $uri, $tokens), 'status');
+}
+
+/**
+ * Comme parallelRequests(), avec un corps JSON facultatif (le même pour toutes), et les réponses complètes.
+ *
+ * @param  list<string>  $tokens
+ * @param  array<string, mixed>|null  $body
+ * @return list<array{status: int, body: string}>
+ */
+function parallelResponses(string $method, string $uri, array $tokens, ?array $body = null): array
+{
+    $json = $body === null ? null : (string) json_encode($body);
     $startFile = sys_get_temp_dir().'/flowlift-start-'.bin2hex(random_bytes(8));
     /** @var array{host: string, port: string|int, database: string, username: string, password: string} $connection */
     $connection = config('database.connections.pgsql');
@@ -67,8 +80,12 @@ function parallelRequests(string $method, string $uri, array $tokens): array
         'LOG_CHANNEL' => 'null',
     ];
 
-    $processes = array_map(function (string $token) use ($method, $uri, $startFile, $env): Process {
-        $process = new Process([PHP_BINARY, base_path('tests/Support/http-worker.php'), $method, $uri, $token, $startFile], base_path(), $env, timeout: 60);
+    $processes = array_map(function (string $token) use ($method, $uri, $startFile, $env, $json): Process {
+        $arguments = [PHP_BINARY, base_path('tests/Support/http-worker.php'), $method, $uri, $token, $startFile];
+        if ($json !== null) {
+            $arguments[] = $json;
+        }
+        $process = new Process($arguments, base_path(), $env, timeout: 60);
         $process->start();
 
         return $process;
@@ -80,13 +97,13 @@ function parallelRequests(string $method, string $uri, array $tokens): array
         }
         touch($startFile); // tous prêts : départ simultané
 
-        return array_map(function (Process $process): int {
+        return array_map(function (Process $process): array {
             $process->wait();
-            if (preg_match('/status:(\d+)/', $process->getOutput(), $match) !== 1) {
+            if (preg_match('/status:(\d+)\nbody:([A-Za-z0-9+\/=]*)/', $process->getOutput(), $match) !== 1) {
                 throw new RuntimeException("Processus sans réponse : {$process->getErrorOutput()}");
             }
 
-            return (int) $match[1];
+            return ['status' => (int) $match[1], 'body' => (string) base64_decode($match[2], true)];
         }, $processes);
     } finally {
         @unlink($startFile);

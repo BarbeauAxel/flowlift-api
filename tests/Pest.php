@@ -40,6 +40,7 @@ pest()->extend(TestCase::class)
 pest()->extend(TestCase::class)->in('Concurrency');
 
 require_once __DIR__.'/Support/concurrency.php';
+require_once __DIR__.'/Support/sessions.php';
 
 /** Le test courant (Pest 5 le renvoie enveloppé dans un HigherOrderTapProxy). */
 function currentTest(): TestCase
