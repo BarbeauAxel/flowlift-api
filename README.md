@@ -1,264 +1,269 @@
 # Flowlift API
 
-Back-end de Flowlift (suivi de musculation gamifié) — ASP.NET Core 10 + PostgreSQL 17.
+Back-end de Flowlift (suivi de musculation gamifié) : **Laravel 13, PHP 8.4, PostgreSQL 17**.
+
+Cette branche (`laravel`) réécrit la version C# (ASP.NET Core 10), figée sous le tag **`csharp-v1`**. La
+référence de la réécriture est le cahier des charges [docs/spec/](docs/spec/README.md) et le contrat
+[docs/openapi.json](docs/openapi.json) : la version Laravel doit produire **exactement les mêmes réponses**. En
+cas de doute, la spec fait foi ; si elle est muette, le code sous `csharp-v1` tranche.
+
+| Phase | Contenu | État |
+| --- | --- | --- |
+| L1 | Socle : erreurs RFC 9457, validation, pagination, X-Request-Id, logs, `/health`, `/ping` | ✅ |
+| L2 | Tables métier (schéma identique à la version C#), modèles, seed des données de référence | ✅ |
+| L3 | Authentification : `/auth/*`, jetons Sanctum + refresh tokens, Google, permissions, rate limiting | ✅ |
+| L4 | Profil `/me`, mesures, statistiques, avatar (traitement des images), suppression du compte | ✅ |
+| L5 | Bibliothèque d'exercices (visibilité, likes, image), libellés `/tags`, métriques `/metrics` | ✅ |
+| L6 | Programmes `/workouts` (lignes, durée estimée, fork, likes, `/workouts/next`), calendrier de l'utilisateur | ✅ |
+| L7 | Séances : synchronisation hors ligne, lecture, photo, calendrier, semaine, `last-performance` | ✅ |
+| L8a | Image de production (FrankenPHP), `docker-compose.prod.yml`, configuration de production, bout en bout en CI | ✅ |
+
+**Bilan des tests de la version C#** (listes « Cas de test existants » de `docs/spec`) : 268 cas, dont **265
+portés**, **3 abandonnés** (`R2FileStorageTests`, pas de R2) et **0 restant**. La suite Laravel compte 562 tests
+(Feature et Concurrency), plus le scénario de bout en bout sur l'image de production (`scripts/e2e-compose.sh`).
 
 ## Prérequis
 
-- .NET SDK 10.0.4xx (voir `global.json`)
-- Docker Desktop
+- **Docker Desktop** : PostgreSQL 17, et PHP 8.4 dans un conteneur (`docker/php`). Aucune installation locale
+  de PHP n'est nécessaire.
+- **Sinon** : PHP 8.4 avec `pdo_pgsql`, `intl`, `imagick`, et Composer 2.
 
 ## Premier lancement
 
 ```bash
-dotnet tool restore
-docker compose up -d
-dotnet user-secrets set "ConnectionStrings:Flowlift" "Host=localhost;Port=5433;Database=flowlift;Username=flowlift;Password=flowlift" --project src/Flowlift.Api
-dotnet user-secrets set "Jwt:Key" "<64 octets aléatoires en base64>" --project src/Flowlift.Api
+docker compose up -d                                   # PostgreSQL (localhost:5433) + Adminer (localhost:8081)
+docker compose run --rm php composer install
+cp .env.example .env
+docker compose run --rm php php artisan key:generate
+docker compose run --rm php php artisan migrate         # sème aussi les données de référence (local)
 ```
 
-Générer une clé (PowerShell) :
-
-```powershell
-$b = New-Object byte[] 64; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
-```
+- **Base de test** : `flowlift_test` est créée à la première initialisation du volume PostgreSQL. Sur un volume
+  existant : `docker compose exec postgres createdb -U flowlift flowlift_test`.
+- **Base de développement** : `flowlift` peut contenir les tables de la version C#. `php artisan db:wipe` puis
+  `php artisan migrate` repartent d'une base vide.
 
 ## Au quotidien
 
+Préfixe : `docker compose run --rm php …` (ou directement avec un PHP 8.4 local).
+
 | Action | Commande |
 | --- | --- |
-| Démarrer la base | `docker compose up -d` |
-| Arrêter la base | `docker compose down` (`-v` pour effacer les données) |
-| Lancer l'API | `dotnet run --project src/Flowlift.Api` → http://localhost:5080/scalar |
-| Santé | `GET http://localhost:5080/health` |
-| Tests (Docker requis) | `dotnet test` |
-| Nouvelle migration | `dotnet ef migrations add <Nom> --project src/Flowlift.Api --output-dir Data/Migrations` |
-| Appliquer les migrations | `dotnet ef database update --project src/Flowlift.Api` |
-| Script SQL de relecture | `dotnet ef migrations script --project src/Flowlift.Api -o docs/sql/initial.sql` |
-| Seed (hors Development) | `dotnet run --project src/Flowlift.Api -- seed` |
+| Lancer l'API | `docker compose --profile dev up -d api` → http://localhost:8000 |
+| Tests (PostgreSQL réel) | `php artisan test` |
+| Style (Pint) | `vendor/bin/pint` (vérification : `--test`) |
+| Analyse statique (Larastan, niveau 9) | `vendor/bin/phpstan analyse` |
+| Documentation (local uniquement) | http://localhost:8000/docs/api ; export : `php artisan scramble:export` |
+| Santé | `GET /health` → `Healthy` |
 | Adminer | http://localhost:8081 (serveur `postgres`, user/mdp/base `flowlift`) |
+| Parité du schéma avec la version C# | `scripts/schema-diff.sh` (diff vide attendu) |
+| Données de référence | automatiques après `migrate` en local et en test ; production : `php artisan db:seed --force` |
 
-## Structure
-
-```
-src/Flowlift.Api/
-  Features/   # une tranche verticale par fonctionnalité
-  Data/       # FlowliftDbContext + configurations EF (snake_case en base)
-  Common/     # transverse
-tests/Flowlift.Tests/  # xUnit + WebApplicationFactory + Testcontainers
-```
-
-Les packages Microsoft / EF Core / Npgsql sont verrouillés en `10.*` : ne pas monter en 11.x tant que le projet cible net10.0.
-
-## Base de données
-
-- **Schéma** : relire [docs/sql/initial.sql](docs/sql/initial.sql). Tables et colonnes en snake_case.
-- **Clés** : Guid v7 générés côté C# (`Entity.Id`), jamais par la base. L'appli mobile fournit les Id
-  des séances créées hors ligne.
-- **Audit** : `CreatedAt` / `UpdatedAt` sont remplis par `AuditInterceptor` (via `TimeProvider`) lors de
-  `SaveChanges`. Ils ne le sont pas par `ExecuteUpdate`/`ExecuteDelete`.
-- **Index ajoutés à la main** dans la migration `Initial` (EF ne sait pas les exprimer) :
-  `ix_users_username_lower` (username unique sans tenir compte de la casse) et
-  `ix_tags_created_by_user_id_label_lower` (`NULLS NOT DISTINCT`). Rechercher un pseudo avec
-  `u.Username.ToLower() == x.ToLower()` pour utiliser l'index.
-- **Suppression logique** de `Exercise` et `Workout` (`DeletedAt`, filtre nommé `QueryFilters.SoftDelete`).
-  ⚠️ Pour charger l'historique (séances passées, lignes de programme), utiliser
-  `IgnoreQueryFilters([QueryFilters.SoftDelete])`. Sinon, les exercices supprimés disparaissent de la séance
-  et `WorkoutSession.Workout` vaut `null` (comportement verrouillé par `SoftDeleteTests`).
-- **Seed** : données de référence dans `Data/Seed/SeedData.cs`, avec des Id fixes à ne jamais renuméroter. Il s'exécute
-  au démarrage en Development et Testing ; il est idempotent (upsert par Id). Il échoue si des migrations
-  sont en attente.
-
-## Authentification
-
-- **Par défaut, toute route exige un utilisateur connecté** (FallbackPolicy). Une route publique doit
-  appeler `.AllowAnonymous()` (aujourd'hui : `/auth/*`, `/health`, `/ping`, et OpenAPI/Scalar en développement).
-  Une route inconnue répond donc 401 sans jeton, 404 avec.
-- **Jetons** : access token JWT HS256 de 15 min (claims `sub` et `role` uniquement), refresh token opaque
-  de 30 jours. Seul son hash SHA-256 est stocké. Chaque refresh fait une rotation, et la réutilisation d'un
-  token déjà remplacé révoque toutes les sessions de l'utilisateur (`token_reused`). Exception : un token
-  remplacé il y a moins de `Jwt:RefreshReuseGraceSeconds` (30 s) répond 409 `refresh_in_progress`, sans rien
-  révoquer (deux requêtes parallèles de l'appli). L'appli réessaie alors avec le nouveau token.
-- **Dans un endpoint** : injecter `ICurrentUser` (`Id`, `IsAuthenticated`). Pour une action réservée,
-  ajouter `.RequirePermission("exercises.manage_global")` (403 si aucun rôle ne l'accorde). Les permissions
-  par rôle sont en cache 5 min. Un changement de rôle prend effet au jeton d'accès suivant.
-- **Google** : renseigner les client IDs OAuth (Android, iOS, web) dans `Google:ClientIds`. Tant que la
-  liste est vide, `/auth/google` refuse tout jeton (401 `invalid_google_token`).
-- **Rate limiting** par IP et par minute : 10 requêtes sur `/auth/*`, 60 sur `/auth/username-available`
-  (`RateLimiting:*`). Au-delà : 429 ProblemDetails `rate_limited`. Les tests relèvent ces limites, sauf
-  `RateLimitingTests`.
-- **Scalar** : appeler `/auth/register` ou `/auth/login`, copier `accessToken`, puis bouton *Authorize* (Bearer).
-
-## Profil (`/me`)
-
-- **Suppression du compte** (`DELETE /me`, exigée par les stores) : le mot de passe est obligatoire si le compte
-  en a un. Pour un compte Google seul, il n'y a pas de mot de passe : l'appli doit **redemander une connexion
-  Google juste avant** d'appeler la route. La suppression est logique pour mes exercices et programmes privés.
-  Le contenu public reste, sans créateur. Le reste part en cascade. Les fichiers (avatar, photos de séance)
-  sont supprimés après le commit.
-- **Avatar** : `PUT /me/avatar` en multipart (champ `file`), 5 Mo maximum, JPEG, PNG ou WebP.
-- **Dates en paramètre de requête** (`from`, `to`) : encoder le `+` du décalage en `%2B`.
-
-## Exercices et libellés
-
-- **Visibilité** : une seule règle, `ExerciseVisibility.VisibleTo(userId)`. Un exercice est visible s'il n'est
-  pas supprimé et qu'il est global, public ou à moi. Un exercice invisible répond toujours 404, jamais 403.
-  `CanEdit` : je peux modifier un exercice que j'ai créé, ou un exercice global si j'ai `exercises.manage_global`.
-- **Recherche** : insensible à la casse et aux accents, via `FlowliftDbContext.Unaccent(...)`. Elle utilise la
-  fonction SQL `f_unaccent` (enveloppe IMMUTABLE de l'extension unaccent, migration `ExerciseSearchAndImage`).
-- **Likes** : `INSERT … ON CONFLICT DO NOTHING`, puis `likes_count ± 1` en `ExecuteUpdate` dans la même
-  transaction. Ne jamais lire le compteur pour le réécrire.
-- **Image principale** : `Exercise.ImagePictureId`. Les autres photos de l'exercice sont les `Picture` dont
-  `ExerciseId` vaut son Id.
-- **Libellés** : chacun est global ou personnel, unique sans tenir compte de la casse, avec `NULLS NOT DISTINCT`.
-  La suppression est refusée (409 `tag_required_by_exercise`) si le libellé est le dernier d'un exercice.
-  Le 409 liste les exercices que je vois ; pour les exercices privés des autres, il ne donne que leur nombre
-  (`otherPrivateCount`).
-- **Libellés exposés** : seulement ceux que le lecteur peut voir (globaux et les siens), via
-  `TagVisibility.IsVisibleTo(me)`. Dans une projection : `content.Tags.AsQueryable().Where(visibleTag)`, avec
-  l'expression calculée hors de la requête.
-- **Volume soulevé** : un seul calcul, `TrainingVolume.Counted` et `TrainingVolume.Kilograms`
-  (reps × poids, échauffements exclus).
-
-## Programmes
-
-- **Visibilité et droits** : `WorkoutVisibility`, même règle que les exercices. Les requêtes partent de
-  `IgnoreQueryFilters` puis appliquent `VisibleTo`, qui teste `DeletedAt`. Ainsi, les lignes dont l'exercice a
-  été supprimé restent comptées et chargées (`isDeleted: true`).
-- **Contenu partagé** :
-  - un programme public ne contient que des exercices publics ou globaux (409 `workout_has_private_exercises`) ;
-  - un programme global ne contient que des exercices globaux (409 `workout_has_non_global_exercises`) et des
-    libellés globaux.
-- **PUT** : remplacement complet. Une ligne qui renvoie son `id` est conservée, même si son exercice a été
-  supprimé depuis.
-- **Durée estimée** : moyenne de mes 3 dernières séances terminées du programme (`history`). Sinon, Σ séries ×
-  (reps × 4 s + repos) (`targets`), avec 3 séries, 10 reps et 90 s de repos par défaut. Arrondie à la minute.
-- **`GET /workouts/next`** : « aujourd'hui » est calculé dans le fuseau de l'utilisateur (`IUserClock`).
-
-## Séances
-
-- **Synchronisation** : `PUT /sessions/{id}` crée (201) ou remplace entièrement (200) une séance. L'appli
-  génère tous les id (séance, exercices de séance, séries). Les lignes gardent leur id ; les absentes sont
-  supprimées.
-- **Idempotence** : renvoyer le même corps n'écrit rien. Le service compare l'état demandé à l'état enregistré.
-  Ne jamais réassigner une valeur « équivalente » sous une autre forme (ex. une date non UTC).
-- **Règles** :
-  - un id de ligne déjà utilisé par une autre séance répond 409 `id_conflict` ;
-  - la séance d'un autre répond 404 ;
-  - un exercice supprimé est refusé dans une nouvelle séance, mais conservé s'il était déjà dans la séance.
-- **Bornes des valeurs** : poids 0 à 1000 kg, durée 0 à 86 400 s, distance 0 à 1 000 000 m.
-
-## Fuseau horaire
-
-`users.time_zone` contient un identifiant IANA (`Europe/Paris` par défaut), modifiable par `PATCH /me`.
-Toute notion de jour passe par `IUserClock.GetCalendarAsync()` (aujourd'hui, semaine lundi-dimanche, date
-locale d'un instant) : le calendrier, le résumé de la semaine et `/workouts/next`. Le serveur ne raisonne
-jamais en jours UTC.
-
-## Fichiers
-
-`IFileStorage` (`Common/Storage`) : le métier ne manipule que le chemin relatif enregistré dans `Picture.Path`.
-Toute image reçue passe par `ImageUploads` puis `IImageProcessor` (SkiaSharp) :
-- décodage complet (400 `unsupported_image_type` sinon) ;
-- rotation selon l'EXIF ;
-- **suppression de toutes les métadonnées** (dont le GPS) ;
-- 512 px max pour un avatar, 1024 px sinon ;
-- réencodage en WebP qualité 80.
-
-Sous Linux (CI, Docker), SkiaSharp utilise `SkiaSharp.NativeAssets.Linux.NoDependencies` : aucune
-bibliothèque système n'est à installer.
-
-En local, les fichiers vont dans `Storage:LocalPath` (`src/Flowlift.Api/storage/`, ignoré par git). En
-Ils sont servis sous `/files/...` tant que le stockage est `Local`. En production, `R2FileStorage`
-(`Storage:Provider=R2`) le remplace sans toucher au métier.
-
-## Production
-
-L'hébergeur n'est pas encore choisi, mais l'image, les migrations et la configuration sont prêtes.
-
-### Image Docker
-
-```bash
-docker build -t flowlift-api .                        # API (port 8080, utilisateur non-root 1654)
-docker build --target migrator -t flowlift-migrator . # migration bundle
-docker compose --profile full up -d --build --wait    # test local : PostgreSQL, migrations, seed, API
-curl http://localhost:8080/health
-```
-
-- **Base** : image `aspnet:10.0-noble-chiseled-extra` (sans shell, avec ICU et tzdata). Le `HEALTHCHECK`
-  appelle `dotnet Flowlift.Api.dll healthcheck`.
-- **Profil `full`** : il utilise des valeurs **locales et publiques** (clé JWT, mot de passe PostgreSQL), à ne
-  jamais réutiliser.
-
-### Migrations
-
-L'API ne migre **jamais** seule. La CI produit un migration bundle autonome (artefact `efbundle-linux-x64`),
-également disponible en image `migrator`. On l'applique avant chaque déploiement :
-
-```bash
-./efbundle --connection "Host=…;Port=5432;Database=flowlift;Username=…;Password=…;SSL Mode=Require"
-# ou : docker run --rm flowlift-migrator --connection "…"
-dotnet Flowlift.Api.dll seed   # données de référence (idempotent), après les migrations
-```
-
-Le bundle est idempotent : il n'applique que les migrations manquantes.
-
-### Variables d'environnement
-
-Aucun secret dans les fichiers `appsettings*.json`. En Production, l'API **refuse de démarrer** si une variable
-obligatoire manque, et le message liste les variables concernées.
-
-| Variable | Obligatoire | Rôle |
-| --- | --- | --- |
-| `ConnectionStrings__Flowlift` | oui | Connexion PostgreSQL |
-| `Jwt__Key` | oui | Clé HS256 en base64 (64 octets aléatoires, 32 au minimum) |
-| `Jwt__Issuer`, `Jwt__Audience` | non | Par défaut `flowlift-api` et `flowlift-mobile` |
-| `Storage__Provider` | non | `R2` en Production (défaut de `appsettings.Production.json`), `Local` sinon |
-| `Storage__R2__AccountId` | si R2 | Compte Cloudflare (API S3 : `https://<AccountId>.r2.cloudflarestorage.com`) |
-| `Storage__R2__BucketName` | si R2 | Bucket des photos |
-| `Storage__R2__AccessKeyId`, `Storage__R2__SecretAccessKey` | si R2 | Jeton d'API R2 (lecture/écriture sur le bucket) |
-| `Storage__R2__PublicBaseUrl` | si R2 | URL publique du bucket (domaine personnalisé), préfixe des URL d'images |
-| `Google__ClientIds__0`, `__1`, `__2` | non | Client IDs OAuth Android, iOS et web (sans eux, `/auth/google` refuse tout) |
-| `ForwardedHeaders__Enabled` | non | `true` derrière un reverse proxy |
-| `ForwardedHeaders__KnownProxies__0` ou `ForwardedHeaders__KnownNetworks__0` | si `Enabled` | Proxys de confiance (IP, ou réseau CIDR comme `10.0.0.0/8`) |
-| `ForwardedHeaders__ForwardLimit` | non | Nombre de proxys traversés (1 par défaut) |
-| `Limits__MaxRequestBodyBytes` | non | Taille maximale d'un corps de requête (1 Mo par défaut ; images : 5 Mo) |
-| `RefreshTokenPurge__Enabled` | non | Purge nocturne (3 h UTC) des refresh tokens expirés ou révoqués depuis plus de 7 jours |
-
-### Sécurité HTTP
-
-- **En-têtes** sur toutes les réponses : `nosniff`, `X-Frame-Options: DENY`, CSP `default-src 'none'`,
-  `Referrer-Policy: no-referrer`, et pas d'en-tête `Server`.
-- **HSTS** en Production.
-- **OpenAPI et Scalar** ne sont servis qu'en Development.
-- **Proxy** : derrière un reverse proxy, activer `ForwardedHeaders`. Sinon, toutes les requêtes semblent venir
-  du proxy et partagent la même limite de rate limiting.
-
-### Contrat d'API
-
-`docs/openapi.json` est régénéré à chaque build et versionné. La CI échoue s'il diffère du dépôt. Après une
-modification volontaire de l'API, il faut lancer `dotnet build` et committer le fichier. C'est ce document
-qui sert à générer le client TypeScript de l'appli.
+La CI (GitHub Actions) exécute Pint, Larastan et Pest sur PHP 8.4 avec PostgreSQL 17, ainsi que le contrôle de
+parité du schéma, sur la branche `laravel` et les pull requests.
 
 ## Conventions
 
-- **Endpoints** : une classe par fonctionnalité qui implémente `IEndpointGroup`
-  (`Features/<Nom>/<Nom>Endpoints.cs`), avec `app.MapGroup("/xxx").WithTags("Xxx")`.
-  Elle est découverte automatiquement au démarrage, rien à enregistrer. Exemple : `Features/Ping`.
-- **Validation** : un `AbstractValidator<TRequest>` à côté de la requête, et `.WithValidation<TRequest>()`
-  sur l'endpoint → 400 ValidationProblem avec erreurs par champ (camelCase, messages en français).
-- **Erreurs** : lever `NotFoundException`, `ConflictException` ou `ForbiddenException`
-  (message renvoyé au client dans `detail`, `code` optionnel pour le front). Tout le reste devient un 500 sans détail hors développement.
-  Toutes les réponses d'erreur sont des ProblemDetails avec `requestId`.
-- **Temps** : injecter `TimeProvider`, jamais `DateTime.UtcNow` / `DateTimeOffset.UtcNow`. Les
-  `DateTimeOffset` sont ramenées en UTC par `AuditInterceptor` à chaque `SaveChanges`. Ce n'est pas le cas
-  dans un `Where` LINQ ni dans un `ExecuteUpdate` : y passer `value.ToUniversalTime()`.
-  Les tests utilisent un `FakeTimeProvider` figé (`FlowliftApiFactory.FixedNow`).
-- **Pagination** : `[AsParameters] PagedRequest` + `.WithValidation<PagedRequest>()`, puis
-  `query.OrderBy(...).ToPagedResponseAsync(paging, ct)`.
-- **JSON** : camelCase, enums en texte.
-- **Logs** : console JSON hors développement ; chaque ligne d'une requête porte son `RequestId`,
-  également renvoyé dans l'en-tête `X-Request-Id`.
-- **Tests d'intégration** : `[Collection(IntegrationCollection.Name)]` et injection de `FlowliftApiFactory`
-  (une API et un PostgreSQL partagés pour toute la suite). `factory.CreateAuthenticatedClientAsync()` donne
-  un client connecté, `factory.WithClock(clock)` un hôte avec sa propre horloge (pour avancer le temps sans
-  décaler les autres tests) et `factory.Google.Issue(...)` un faux idToken Google.
+### Organisation du code
+
+```
+app/
+  Actions/{Fonctionnalité}/   # une classe par cas d'usage (handle()), toute la logique métier
+  Http/Controllers/           # contrôleurs fins et finaux : valider (Form Request) → Action → Resource
+  Http/Requests/{Fonctionnalité}/  # Form Requests (étendent ApiRequest), champs en camelCase
+  Http/Resources/             # API Resources : la forme exacte du JSON (camelCase)
+  Http/Middleware/            # transverse : X-Request-Id, en-têtes de sécurité, JSON illisible, taille des corps
+  Http/Problems/              # rendu RFC 9457 de toutes les erreurs
+  Models/                     # Eloquent (snake_case en base)
+  Policies/                   # droits (visibilité, modification)
+  Services/                   # services techniques partagés (stockage, images…)
+  Enums/                      # énumérations (sérialisées en texte)
+  Exceptions/                 # exceptions métier (NotFound, Conflict, Forbidden, BadRequest, Unauthorized, PayloadTooLarge)
+  Support/                    # utilitaires (Json, pagination)
+```
+
+### Règles
+
+- **Contrôleur** : il ne contient aucune logique. Il valide avec une Form Request, appelle une Action et renvoie
+  une Resource. Exemple : `PingController::echo`.
+- **JSON en camelCase, en entrée comme en sortie** :
+  - les Form Requests valident les clés camelCase du JSON ;
+  - les Resources écrivent les clés camelCase explicitement ;
+  - le snake_case n'existe qu'en base ;
+  - aucune conversion automatique.
+- **Routes** :
+  - à la racine (`/health`, `/auth/…`), sans préfixe `/api` ;
+  - **toute route exige `auth:sanctum`**, sauf celles du bloc « anonymes » de `routes/api.php`. Un test échoue
+    sinon ;
+  - une route inconnue répond 401 sans jeton, 404 avec.
+- **Erreurs** :
+  - lever une exception de `app/Exceptions` (`throw new ConflictException('Ce pseudo est déjà pris.',
+    'username_taken')`), avec des données en plus au besoin : `->with('exercises', $liste)` ;
+  - toutes les erreurs sortent en `application/problem+json` (`type`, `title`, `status`, `detail`, `instance`,
+    `code`, `requestId`, `traceId`), mises en forme par `ProblemRenderer` ;
+  - un 500 ne donne son détail qu'en local.
+- **Validation** :
+  - 400 (et non 422), `errors` aux chemins de la version C# (`exercises[0].sets[1].reps`) ;
+  - messages en français (`lang/fr`) ;
+  - aucune valeur n'est modifiée implicitement (pas de `TrimStrings`) : chaque requête normalise ce qu'elle
+    doit ;
+  - corps absent → clé `""` ; corps non JSON → 415.
+- **Pagination** : règles `PageRequest::rules()` (`page` ≥ 1, `pageSize` de 1 à 100, défaut 20), puis
+  `Paginator::paginate($query->orderBy(...), $page, $map)` → `{ items, page, pageSize, totalCount }`.
+- **Temps** :
+  - uniquement `now()` ou `Date` (immuables), jamais `new DateTime()`, `time()` ou `date()` (vérifié par un test
+    d'architecture) ;
+  - dates JSON en ISO 8601 UTC : `2026-01-15T10:30:00+00:00` ;
+  - toute notion de jour ou de semaine passe par `UserClock::calendar($user)` : aujourd'hui, date locale d'un
+    instant, bornes UTC d'un jour ou d'une semaine (lundi-dimanche), dans le fuseau `users.time_zone` ;
+  - les tests figent l'horloge sur `TestCase::FIXED_NOW` (`travelTo`).
+- **Logs** :
+  - texte en local ; JSON sur stderr ailleurs (canal `stderr_json`) ;
+  - chaque ligne porte `requestId` et `traceId`, l'identifiant étant aussi renvoyé dans l'en-tête `X-Request-Id`.
+- **Sécurité HTTP** :
+  - en-têtes de sécurité sur toute réponse, HSTS en production sur HTTPS ;
+  - corps limités à 1 Mo (`LIMITS_MAX_REQUEST_BODY_BYTES`) ;
+  - documentation (`/docs`) en local uniquement.
+
+### Base de données
+
+- **Schéma** : identique à `docs/sql/schema-csharp.sql` (noms des tables, colonnes, contraintes et index compris).
+  `scripts/schema-diff.sh` le vérifie, en CI aussi.
+  - Le Schema Builder pour les colonnes ; `DB::statement` pour ce qu'il ne sait pas nommer ou exprimer : clés
+    primaires `pk_…`, index uniques `ix_…`, CHECK `ck_…`, `lower()`, `NULLS NOT DISTINCT`, index descendant.
+  - Toute nouvelle migration doit garder ces conventions de nommage (`pk_`, `fk_`, `ix_`, `ck_`).
+  - Tables propres à Laravel : `migrations`, `personal_access_tokens` (Sanctum), `cache` et `cache_locks` (rate
+    limiting partagé).
+- **Modèles** (`app/Models`) :
+  - `Entity` : UUID v7 généré dès la construction (un identifiant fourni est conservé), `created_at` et
+    `updated_at` imposés par l'horloge ;
+  - toute date est écrite en UTC ; `DateOnly` pour les dates sans heure ;
+  - enums en texte aux noms exacts de la version C# (`app/Enums`) ;
+  - exercices et programmes en suppression logique ; les relations de l'historique les chargent quand même
+    (`withTrashed()`).
+- **Données de référence** : `database/seeders/ReferenceData.php`, identifiants fixes (jamais renumérotés).
+  Le seed est idempotent : un deuxième passage n'écrit rien, et `deleted_at` n'est jamais modifié.
+
+### Authentification
+
+- **Jeton d'accès** : Sanctum, opaque, 15 min (`expires_at`), rôles en `abilities` (`role:admin`). Écart avec
+  le JWT de la version C# : voir [docs/spec/01-auth.md](docs/spec/01-auth.md).
+- **Refresh token** : table `refresh_tokens`, rotation sous verrou (`SELECT … FOR UPDATE`), détection de vol
+  (`app/Actions/Auth`).
+- **Permissions** : `->middleware('permission:exercises.manage_global')` après `auth:sanctum` ;
+  `PermissionResolver::allows()` dans une Action (table rôle → permissions en cache 5 min).
+- **Rate limiting** : `rate.limit:auth` (10/min par IP) et `rate.limit:username_availability` (60/min), compteurs
+  en base. Derrière un reverse proxy : `TRUSTED_PROXIES`.
+- **Mots de passe** : bcrypt ; les hashes ASP.NET Identity v2/v3 de la version C# sont vérifiés puis recalculés
+  à la connexion.
+- **Google** : `GOOGLE_CLIENT_IDS` (vide : tout refusé), vérification via `GoogleTokenVerifier`.
+- **Planification** : purge des refresh tokens à 3 h UTC ; en production, lancer `php artisan schedule:work`.
+
+### Visibilité et droits
+
+- **Exercices et programmes** : `Exercise::query()->visibleTo($userId)`, `Workout::query()->visibleTo($userId)`
+  (non supprimé ET global, public ou à moi). Invisible : **404**, jamais 403. La modification passe par
+  `ExercisePolicy` et `WorkoutPolicy` (`EditableExercise::find`, `EditableWorkout::find` : 404, puis 403).
+- **Libellés** : `TagVisibility` (globaux et les miens), partout où un contenu expose ses libellés, dans les
+  filtres `tagIds`, et pour poser des libellés (`TagVisibility::resolve`, `invalid_tags`).
+- **Projections sans N+1** : libellés, métriques, image et `likedByMe` sont des sous-requêtes `json_agg` de la
+  même requête (`ExerciseProjection`).
+- **Compteurs** : service `Likes`, jamais de lecture suivie d'une écriture (`INSERT … ON CONFLICT DO NOTHING`,
+  puis `likes_count = likes_count ± 1` dans la même transaction).
+- **Corps JSON** : une route qui attend un objet refuse un tableau, un texte ou un nombre (400, `ApiRequest`).
+
+### Images et fichiers
+
+- **Stockage local uniquement** (pas de Cloudflare R2) : disque `pictures`, dossier `FLOWLIFT_STORAGE_PATH`
+  (défaut `storage/app/files`, à mettre sur un volume persistant), servi sans authentification sous `/files`.
+- **Traitement** (`App\Services\Images`) : Intervention Image 3 + Imagick. JPEG, PNG, WebP par signature, 40 Mpx
+  au plus, orientation EXIF appliquée, métadonnées supprimées, 512 px (avatar) ou 1024 px, WebP qualité 80.
+- **Envoi** : `ImageUploads::save($file, ImageProcessor::AVATAR)` ; les fichiers remplacés ou supprimés partent
+  après le commit (`DB::afterCommit`, échec journalisé).
+- **Volume d'entraînement** : `App\Services\TrainingVolume`, toujours dans la requête SQL.
+- **Décimaux** : lus en chaîne exacte, sortis en nombres JSON avec `Json::number()`.
+
+### Tests
+
+- **Base** : Pest sur PostgreSQL réel, base `flowlift_test` remise à zéro entre les tests, jamais SQLite.
+- **Concurrence** (`tests/Concurrency`) :
+  - pas de transaction de test : les données sont validées en base, puis supprimées par le test ;
+  - les requêtes partent de processus PHP séparés (`tests/Support/http-worker.php`, vrai noyau HTTP), ensemble.
+- **Helpers** (`tests/Pest.php`) :
+  - `actingAsUser($user = null)` : client authentifié (jeton simulé, avec les rôles de l'utilisateur) ;
+  - `newUser($admin = false)` : utilisateur avec un vrai jeton d'accès (`['id', 'username', 'token']`) ;
+  - `postExercise()`, `createExercise()`, `getExercise()`, `listExercises()`, `createTag()` : appels de l'API des
+    exercices et des libellés ;
+  - `api($method, $uri, $data, $accessToken)`, `registerUser()`, `postLogin()`, `postRefresh()` : appels réels de
+    l'API d'authentification ;
+  - `fakeGoogle()` : vérificateur Google simulé (`->issue(new GoogleIdentity(...))`) ;
+  - `countQueries(fn () => …)` : nombre de requêtes SQL, pour les tests anti-N+1 ;
+  - `assertProblem($response, $status, $code)` : vérifie un ProblemDetails complet ;
+  - `assertViolates(fn () => …, $sqlState, $contrainte)` : vérifie la contrainte PostgreSQL violée.
+- **Correspondance avec la version C#** : chaque test porté indique en commentaire le nom de sa méthode C#
+  (voir la liste en fin de chaque fichier de `docs/spec`).
+
+## Configuration
+
+- **Secrets** : aucun dans le dépôt. `.env.example` liste les variables. En production, les secrets
+  (`APP_KEY`, mots de passe, clés) passent par des variables d'environnement.
+- **Liste de référence** : la section « Configuration et secrets » de
+  [docs/spec/00-conventions.md](docs/spec/00-conventions.md).
+
+## Production
+
+### Image (`docker/production/Dockerfile`)
+
+- **FrankenPHP (Caddy + PHP 8.4) en mode CLASSIQUE, jamais en mode worker (Octane)** : chaque requête démarre une
+  application Laravel neuve.
+  - Le mode worker garde l'application en mémoire d'une requête à l'autre : tout état mis de côté (singleton,
+    propriété statique, instance « scoped ») peut alors fuir vers la requête suivante, donc vers un autre
+    utilisateur.
+  - C'est exactement le bug du calendrier partagé trouvé en L7, où le fuseau d'un utilisateur servait au suivant.
+  - Le gain de performance du worker ne vaut pas ce risque pour cette API.
+- **PHP** : PHP 8.4 avec OPcache (fichiers jamais revérifiés : le code de l'image ne change pas), `pdo_pgsql`,
+  `intl`, `imagick` avec **ImageMagick 7** (Alpine 3.24, comme la CI et l'image de développement). Envois limités
+  à 6 Mo.
+- **Build multi-étapes** : dépendances Composer sans dev, autoload optimisé, `route:cache` et `event:cache`.
+- **`config:cache` au démarrage, pas au build** : au build, il figerait des variables d'environnement vides et
+  ignorerait celles du serveur.
+- **Entrypoint** (`flowlift-entrypoint`, pour toute commande, API comme `migrate`) :
+  1. `php artisan flowlift:check-production` refuse de démarrer si une variable obligatoire manque, avec un
+     message qui les liste toutes ;
+  2. `php artisan config:cache` ;
+  3. la commande demandée.
+- **Exécution** : utilisateur non root (`flowlift`, uid 1000) ; HTTP sur le port 8080 du conteneur, sans en-tête
+  `Server` ; healthcheck Docker sur `/health`. TLS et nom de domaine relèvent du reverse proxy placé devant.
+- **Sécurité** : `APP_DEBUG` est forcé à `false` en production, et la documentation (`/docs`) n'existe pas hors
+  local. Les en-têtes de sécurité et HSTS (HTTPS seulement) sont vérifiés sur l'image par le bout en bout.
+
+### Déploiement (`docker-compose.prod.yml`)
+
+| Service | Rôle |
+| --- | --- |
+| `api` | FrankenPHP ; port publié sur `127.0.0.1:8080` par défaut (`API_BIND`, `API_PORT`) |
+| `scheduler` | même image, `php artisan schedule:work` : purge des refresh tokens (3 h UTC) et `sanctum:prune-expired` (3 h 30 UTC) |
+| `postgres` | PostgreSQL 17, volume `flowlift-pgdata`, **aucun port publié** |
+
+Les photos sont dans le volume persistant `flowlift-files` (`FLOWLIFT_STORAGE_PATH=/var/lib/flowlift/files`) :
+à sauvegarder avec la base.
+
+```bash
+cp .env.production.example .env.production          # remplir APP_KEY, DB_PASSWORD… (jamais commité)
+P="docker compose -f docker-compose.prod.yml --env-file .env.production"
+$P build
+$P up -d postgres
+$P run --rm api php artisan migrate --force          # à chaque mise à jour : JAMAIS au démarrage
+$P run --rm api php artisan db:seed --force          # données de référence (idempotent)
+$P up -d
+```
+
+- **Variables** : toutes sont dans `.env.production.example`, sans valeur secrète.
+  - Obligatoires : `APP_KEY`, `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, `FLOWLIFT_STORAGE_PATH`.
+  - `TRUSTED_PROXIES` devient obligatoire si `FORWARDED_HEADERS_ENABLED=true`.
+- **Bout en bout** : `scripts/e2e-compose.sh` (local et CI) construit l'image, démarre le compose de production
+  sur une base vide, migre, sème, puis joue `scripts/e2e.sh` en HTTP réel :
+  - register, login ;
+  - avatar en multipart puis fichier WebP sous `/files` ;
+  - séance (création puis renvoi identique), liste, stats ;
+  - `/health` et en-têtes de sécurité.

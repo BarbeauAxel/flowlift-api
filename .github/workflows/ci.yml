@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, laravel]
   pull_request:
 
 concurrency:
@@ -12,91 +12,147 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  DOTNET_NOLOGO: true
-  DOTNET_CLI_TELEMETRY_OPTOUT: true
-
 jobs:
-  build-and-test:
+  quality-and-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: flowlift_test
+          POSTGRES_USER: flowlift
+          POSTGRES_PASSWORD: flowlift
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowlift -d flowlift_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
 
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v6
+      - uses: shivammathur/setup-php@v2
         with:
-          global-json-file: global.json
+          php-version: "8.4"
+          extensions: pdo_pgsql, intl, imagick
+          coverage: none
+          ini-values: memory_limit=1G, date.timezone=UTC, upload_max_filesize=6M, post_max_size=6M
 
-      - name: Restore
+      - name: Cache Composer
+        uses: actions/cache@v6
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Prepare environment
         run: |
-          dotnet restore Flowlift.slnx
-          dotnet tool restore
+          cp .env.example .env
+          php artisan key:generate
 
-      # Le build régénère docs/openapi.json (Microsoft.Extensions.ApiDescription.Server).
-      - name: Build
-        run: dotnet build Flowlift.slnx --configuration Release --no-restore
-
-      # Le contrat d'API ne change jamais par accident : le fichier généré doit être celui du dépôt.
-      - name: Check OpenAPI contract
+      # Traitement des images (Intervention Image, pilote Imagick) : Imagick avec WebP, JPEG et PNG.
+      - name: Imagick
         run: |
-          if ! git diff --exit-code -- docs/openapi.json; then
-            echo "::error file=docs/openapi.json::Le contrat OpenAPI a changé. Lancez 'dotnet build -c Release' et committez docs/openapi.json."
-            exit 1
-          fi
-          if [ -n "$(git status --porcelain -- docs/openapi.json)" ]; then
-            echo "::error file=docs/openapi.json::docs/openapi.json n'est pas versionné."
-            exit 1
-          fi
+          php -r 'echo Imagick::getVersion()["versionString"], PHP_EOL;'
+          php -r 'foreach (["WEBP", "JPEG", "PNG"] as $f) { if (! in_array($f, Imagick::queryFormats(), true)) { fwrite(STDERR, "Imagick sans $f\n"); exit(1); } } echo "WEBP JPEG PNG ok\n";'
 
-      # Docker est disponible sur ubuntu-latest : Testcontainers y lance PostgreSQL 17 et un stockage S3.
-      - name: Test
-        run: dotnet test Flowlift.slnx --configuration Release --no-build --logger "trx;LogFileName=results.trx"
+      - name: Pint
+        run: vendor/bin/pint --test
 
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-results
-          path: tests/**/TestResults/*.trx
+      - name: Larastan
+        run: vendor/bin/phpstan analyse --no-progress
 
-      # Migrations de production : exécutable autonome, appliqué par « ./efbundle --connection "…" ».
-      - name: Build migration bundle
-        run: >
-          dotnet ef migrations bundle
-          --project src/Flowlift.Api/Flowlift.Api.csproj
-          --configuration Release --self-contained --target-runtime linux-x64
-          --output artifacts/efbundle
+      # PostgreSQL 17 réel (base flowlift_test), remise à zéro entre les tests.
+      - name: Pest
+        run: php artisan test --compact
 
-      - name: Upload migration bundle
-        uses: actions/upload-artifact@v7
-        with:
-          name: efbundle-linux-x64
-          path: artifacts/efbundle
-          if-no-files-found: error
-
-  docker:
+  # Parité du schéma avec la version C# : les migrations Laravel doivent produire exactement
+  # docs/sql/schema-csharp.sql (noms de contraintes et d'index compris). Échoue au moindre écart.
+  schema-parity:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: flowlift
+          POSTGRES_USER: flowlift
+          POSTGRES_PASSWORD: flowlift
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowlift -d flowlift"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USERNAME: flowlift
+      DB_PASSWORD: flowlift
 
     steps:
       - uses: actions/checkout@v7
 
-      # Images construites (API et migrations) puis démarrées comme en local : PostgreSQL, migrations, seed, API.
-      # Pas encore publiées : l'hébergeur n'est pas choisi.
-      - name: Build and start the full stack
-        run: docker compose --profile full up --detach --build --wait --wait-timeout 180
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_pgsql, intl
+          coverage: none
+          ini-values: date.timezone=UTC
 
-      - name: Smoke test
+      # pg_dump doit être de la même version majeure que le serveur (17) : client du dépôt PGDG.
+      - name: PostgreSQL 17 client
         run: |
-          curl --fail --silent --show-error http://localhost:8080/health
-          # Utilisateur non-root (1654, « app » des images chiseled).
-          test "$(docker inspect flowlift-api --format '{{.Config.User}}')" = "1654"
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
 
-      - name: Logs
-        if: failure()
-        run: docker compose --profile full logs --no-color
+      - name: Cache Composer
+        uses: actions/cache@v6
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
 
-      - name: Stop
-        if: always()
-        run: docker compose --profile full down --volumes
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Schema diff (Laravel vs C#)
+        run: |
+          pg_dump --version
+          scripts/schema-diff.sh
+
+  # Bout en bout sur la VRAIE image de production (docker/production/Dockerfile) : docker-compose.prod.yml avec une
+  # base vide, migrate --force et db:seed --force, puis un scénario HTTP réel (scripts/e2e.sh) : register, login,
+  # avatar en multipart, fichier WebP sous /files, séance, liste, /health. Échoue au moindre écart.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Production image end to end
+        run: scripts/e2e-compose.sh

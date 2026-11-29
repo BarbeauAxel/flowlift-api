@@ -1,0 +1,18 @@
+# FrankenPHP en mode CLASSIQUE (pas de « worker » dans le bloc frankenphp, donc pas d'Octane) : chaque requête
+# démarre une application Laravel neuve, aucun état ne fuit d'une requête à l'autre (voir le README).
+# HTTP seul sur le port 8080 : TLS et nom de domaine sont l'affaire du reverse proxy placé devant.
+{
+	auto_https off
+	admin off
+	skip_install_trust
+	frankenphp
+}
+
+:8080 {
+	root * /app/public
+
+	# Pas d'en-tête Server (docs/spec/00-conventions.md, Sécurité HTTP) ; PHP n'envoie pas X-Powered-By (expose_php).
+	header -Server
+
+	php_server
+}

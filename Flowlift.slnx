@@ -1,8 +1,0 @@
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/Flowlift.Api/Flowlift.Api.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/Flowlift.Tests/Flowlift.Tests.csproj" />
-  </Folder>
-</Solution>

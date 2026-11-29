@@ -237,6 +237,34 @@ le référencent toujours.
 | `invalid_workout_line` | 400 | PUT avec l'`id` d'une ligne d'un autre programme |
 | `workout_without_exercises` | 409 | Fork d'un programme dont tous les exercices sont supprimés |
 
+## Version Laravel
+
+Mêmes routes, mêmes réponses, mêmes codes. Points d'implémentation et écarts :
+
+- **Règles centralisées** :
+  - visibilité : portée `Workout::visibleTo($userId)` (avec `SoftDeletes`) ;
+  - modification : `WorkoutPolicy::update` (à moi, ou global avec `workouts.manage_global`) ;
+  - contenu partagé et exercices ajoutables : `WorkoutContent` ;
+  - libellés : `TagVisibility`, comme pour les exercices.
+- **Coût SQL** :
+  - liste : deux requêtes ;
+  - détail : trois requêtes (`WorkoutProjection` : programme, lignes, dernière séance), comme en C#.
+  Testé par `countQueries()`.
+- **Volume de la dernière séance** : service partagé `TrainingVolume`, dans la requête SQL. Il sort en nombre JSON
+  sous sa forme la plus courte (`1300`, `247.625`), comme ailleurs dans la version Laravel.
+- **Durée de la dernière séance** : arrondie à la seconde au pair le plus proche pour une demi-seconde exacte,
+  comme `Math.Round` en C#. La durée estimée, elle, arrondit une demi-minute vers le haut.
+- **« Aujourd'hui »** : `App\Services\Time\UserClock` (IUserClock en C#). Le calendrier est construit une fois
+  par requête, à partir du compte déjà chargé par l'authentification : aucune requête SQL de plus (la version C#
+  relisait `users.time_zone`).
+- **Ordres de départage** : la liste des exercices fautifs (`exercises` des 409) et la dernière séance ont l'Id
+  comme dernier critère de tri. Seuls des ex aequo changent d'ordre, que la version C# laissait indéterminé.
+- **`scheduledDay` dans un corps JSON** : nom sans tenir compte de la casse (`"saturday"`) ou entier (0 = dimanche),
+  comme `JsonStringEnumConverter`.
+- **Erreurs de type** (GUID invalide, entier ou booléen mal typé) : 400 de validation avec la clé du champ
+  (`exercises[0].targetSets`), comme en L5. La version C# répondait un 400 de liaison sans `errors`.
+- **Concurrence des likes** : test dans `tests/Concurrency` avec 40 processus PHP séparés, comme pour les exercices.
+
 ## Règles sans test
 
 - **Codes** : `workout_without_exercises` (fork sans exercice restant) et `global_must_be_public` (PUT d'un

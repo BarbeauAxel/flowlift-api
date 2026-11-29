@@ -1,0 +1,70 @@
+# Production (voir la section « Production » du README) :
+#   cp .env.production.example .env.production      # puis remplir les secrets, jamais commités
+#   docker compose -f docker-compose.prod.yml --env-file .env.production build
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d postgres
+#   docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api php artisan migrate --force
+#   docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api php artisan db:seed --force
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+# Les migrations ne sont JAMAIS lancées au démarrage : commande dédiée ci-dessus, à chaque mise à jour.
+# --env-file sert à l'interpolation (${DB_PASSWORD} de PostgreSQL) ; env_file donne les variables aux conteneurs.
+
+name: flowlift
+
+x-api: &api
+  build:
+    context: .
+    dockerfile: docker/production/Dockerfile
+  image: ${FLOWLIFT_IMAGE:-flowlift-api:latest}
+  env_file: ${FLOWLIFT_ENV_FILE:-.env.production}
+  environment:
+    # Dans le réseau compose, PostgreSQL est « postgres:5432 ».
+    DB_HOST: postgres
+    DB_PORT: 5432
+    FLOWLIFT_STORAGE_PATH: /var/lib/flowlift/files
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  # API : FrankenPHP en mode classique, HTTP sur le port 8080 du conteneur. Publiée sur 127.0.0.1 seulement : un
+  # reverse proxy (TLS) se place devant ; API_BIND=0.0.0.0 pour l'exposer directement.
+  api:
+    <<: *api
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8080}:8080"
+    volumes:
+      - flowlift-files:/var/lib/flowlift/files
+
+  # Planificateur : purge des refresh tokens (3 h UTC) et des jetons d'accès expirés (3 h 30 UTC).
+  scheduler:
+    <<: *api
+    command: ["php", "artisan", "schedule:work"]
+    # Pas de HTTP ici : sain tant que schedule:work tourne.
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'artisan schedule:work' > /dev/null"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  # PostgreSQL 17 : aucun port publié, joignable seulement depuis le réseau compose.
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:?DB_DATABASE manquant dans le fichier d'environnement}
+      POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME manquant dans le fichier d'environnement}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD manquant dans le fichier d'environnement}
+    volumes:
+      - flowlift-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  # Base de données et photos (FLOWLIFT_STORAGE_PATH) : persistants, à sauvegarder.
+  flowlift-pgdata:
+  flowlift-files:

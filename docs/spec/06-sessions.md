@@ -268,6 +268,33 @@ Tag OpenAPI « Exercises », jeton exigé. Sert à pré-remplir la séance en co
 | `file_too_large` | 413 | Photo de plus de 5 Mo |
 | `unsupported_image_type` | 400 | Photo dans un format refusé ou illisible |
 
+## Version Laravel
+
+Mêmes routes, mêmes réponses, mêmes codes. Points d'implémentation et écarts :
+
+- **Synchronisation** (`App\Actions\Sessions\SyncSession`) :
+  - l'état enregistré est relu (`SessionState`), puis seules les différences sont écrites (`SessionWriter`) ;
+  - un renvoi identique ne fait que des lectures : testé avec le journal des requêtes, sur l'action elle-même.
+    Par la route HTTP, la seule écriture est celle de Sanctum, qui note l'usage du jeton (`last_used_at`) ; la
+    version C# (JWT) n'en avait pas.
+- **Course sur une nouvelle séance** : un verrou consultatif PostgreSQL par Id de séance
+  (`pg_advisory_xact_lock`) sérialise deux envois simultanés de la même séance. Le premier crée (201), le second
+  voit la séance créée et obtient le même corps (200). La version C# répondait 409 `id_conflict` au second ; ce
+  code reste renvoyé pour un Id de ligne ou de série pris par une **autre** séance. Testé avec 2 et 8 processus
+  séparés (`tests/Concurrency`).
+- **Coût SQL** : liste en deux requêtes ; détail en deux requêtes (séance, puis exercices avec séries et valeurs en
+  JSON), comme en C#.
+- **« Aujourd'hui », mois et semaine** : `UserClock`, qui construit le calendrier une fois par requête, à partir
+  du compte déjà chargé. Le résumé de la semaine tient en une requête SQL (trois en C#).
+- **Décimaux** : valeurs et volumes en nombres JSON sous leur forme la plus courte (`40`, `247.625`). La version C#
+  pouvait écrire `40.000`.
+- **Valeur absente** dans `values` (écart volontaire) : chaque élément doit avoir un `value` explicite, nombre
+  JSON. Absent ou `null` donne un 400 de validation sur sa clé (`exercises[0].sets[1].values[0].value`). La
+  version C# prenait 0, valeur par défaut du `decimal` non nullable, ce qui enregistrait une série à 0 kg sans le
+  dire. Une valeur qui n'est pas un nombre JSON donne 400 aussi.
+- **Erreurs de type** (GUID invalide, `reps` en texte, `type` inconnu) : 400 de validation avec la clé du champ,
+  comme pour les exercices et les programmes.
+
 ## Règles sans test
 
 - **Validation** :
