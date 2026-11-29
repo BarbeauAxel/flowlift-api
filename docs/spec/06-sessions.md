@@ -288,8 +288,10 @@ Mêmes routes, mêmes réponses, mêmes codes. Points d'implémentation et écar
   du compte déjà chargé. Le résumé de la semaine tient en une requête SQL (trois en C#).
 - **Décimaux** : valeurs et volumes en nombres JSON sous leur forme la plus courte (`40`, `247.625`). La version C#
   pouvait écrire `40.000`.
-- **Valeur absente** dans `values` : 0, comme le `decimal` non nullable de la version C#. Une valeur qui n'est pas
-  un nombre JSON donne 400.
+- **Valeur absente** dans `values` (écart volontaire) : chaque élément doit avoir un `value` explicite, nombre
+  JSON. Absent ou `null` donne un 400 de validation sur sa clé (`exercises[0].sets[1].values[0].value`). La
+  version C# prenait 0, valeur par défaut du `decimal` non nullable, ce qui enregistrait une série à 0 kg sans le
+  dire. Une valeur qui n'est pas un nombre JSON donne 400 aussi.
 - **Erreurs de type** (GUID invalide, `reps` en texte, `type` inconnu) : 400 de validation avec la clé du champ,
   comme pour les exercices et les programmes.
 

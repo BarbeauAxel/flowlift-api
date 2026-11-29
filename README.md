@@ -16,10 +16,11 @@ cas de doute, la spec fait foi ; si elle est muette, le code sous `csharp-v1` tr
 | L5 | Bibliothèque d'exercices (visibilité, likes, image), libellés `/tags`, métriques `/metrics` | ✅ |
 | L6 | Programmes `/workouts` (lignes, durée estimée, fork, likes, `/workouts/next`), calendrier de l'utilisateur | ✅ |
 | L7 | Séances : synchronisation hors ligne, lecture, photo, calendrier, semaine, `last-performance` | ✅ |
+| L8a | Image de production (FrankenPHP), `docker-compose.prod.yml`, configuration de production, bout en bout en CI | ✅ |
 
-**Bilan des tests de la version C#** (listes « Cas de test existants » de `docs/spec`) : 268 cas, dont **262
-portés**, **3 abandonnés** (`R2FileStorageTests`, pas de R2) et **3 restants** (`ProductionConfigurationTests`,
-phase d'hébergement). La suite Laravel compte 552 tests (Feature et Concurrency).
+**Bilan des tests de la version C#** (listes « Cas de test existants » de `docs/spec`) : 268 cas, dont **265
+portés**, **3 abandonnés** (`R2FileStorageTests`, pas de R2) et **0 restant**. La suite Laravel compte 562 tests
+(Feature et Concurrency), plus le scénario de bout en bout sur l'image de production (`scripts/e2e-compose.sh`).
 
 ## Prérequis
 
@@ -208,3 +209,61 @@ app/
   (`APP_KEY`, mots de passe, clés) passent par des variables d'environnement.
 - **Liste de référence** : la section « Configuration et secrets » de
   [docs/spec/00-conventions.md](docs/spec/00-conventions.md).
+
+## Production
+
+### Image (`docker/production/Dockerfile`)
+
+- **FrankenPHP (Caddy + PHP 8.4) en mode CLASSIQUE, jamais en mode worker (Octane)** : chaque requête démarre une
+  application Laravel neuve.
+  - Le mode worker garde l'application en mémoire d'une requête à l'autre : tout état mis de côté (singleton,
+    propriété statique, instance « scoped ») peut alors fuir vers la requête suivante, donc vers un autre
+    utilisateur.
+  - C'est exactement le bug du calendrier partagé trouvé en L7, où le fuseau d'un utilisateur servait au suivant.
+  - Le gain de performance du worker ne vaut pas ce risque pour cette API.
+- **PHP** : PHP 8.4 avec OPcache (fichiers jamais revérifiés : le code de l'image ne change pas), `pdo_pgsql`,
+  `intl`, `imagick` avec **ImageMagick 7** (Alpine 3.24, comme la CI et l'image de développement). Envois limités
+  à 6 Mo.
+- **Build multi-étapes** : dépendances Composer sans dev, autoload optimisé, `route:cache` et `event:cache`.
+- **`config:cache` au démarrage, pas au build** : au build, il figerait des variables d'environnement vides et
+  ignorerait celles du serveur.
+- **Entrypoint** (`flowlift-entrypoint`, pour toute commande, API comme `migrate`) :
+  1. `php artisan flowlift:check-production` refuse de démarrer si une variable obligatoire manque, avec un
+     message qui les liste toutes ;
+  2. `php artisan config:cache` ;
+  3. la commande demandée.
+- **Exécution** : utilisateur non root (`flowlift`, uid 1000) ; HTTP sur le port 8080 du conteneur, sans en-tête
+  `Server` ; healthcheck Docker sur `/health`. TLS et nom de domaine relèvent du reverse proxy placé devant.
+- **Sécurité** : `APP_DEBUG` est forcé à `false` en production, et la documentation (`/docs`) n'existe pas hors
+  local. Les en-têtes de sécurité et HSTS (HTTPS seulement) sont vérifiés sur l'image par le bout en bout.
+
+### Déploiement (`docker-compose.prod.yml`)
+
+| Service | Rôle |
+| --- | --- |
+| `api` | FrankenPHP ; port publié sur `127.0.0.1:8080` par défaut (`API_BIND`, `API_PORT`) |
+| `scheduler` | même image, `php artisan schedule:work` : purge des refresh tokens (3 h UTC) et `sanctum:prune-expired` (3 h 30 UTC) |
+| `postgres` | PostgreSQL 17, volume `flowlift-pgdata`, **aucun port publié** |
+
+Les photos sont dans le volume persistant `flowlift-files` (`FLOWLIFT_STORAGE_PATH=/var/lib/flowlift/files`) :
+à sauvegarder avec la base.
+
+```bash
+cp .env.production.example .env.production          # remplir APP_KEY, DB_PASSWORD… (jamais commité)
+P="docker compose -f docker-compose.prod.yml --env-file .env.production"
+$P build
+$P up -d postgres
+$P run --rm api php artisan migrate --force          # à chaque mise à jour : JAMAIS au démarrage
+$P run --rm api php artisan db:seed --force          # données de référence (idempotent)
+$P up -d
+```
+
+- **Variables** : toutes sont dans `.env.production.example`, sans valeur secrète.
+  - Obligatoires : `APP_KEY`, `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, `FLOWLIFT_STORAGE_PATH`.
+  - `TRUSTED_PROXIES` devient obligatoire si `FORWARDED_HEADERS_ENABLED=true`.
+- **Bout en bout** : `scripts/e2e-compose.sh` (local et CI) construit l'image, démarre le compose de production
+  sur une base vide, migre, sème, puis joue `scripts/e2e.sh` en HTTP réel :
+  - register, login ;
+  - avatar en multipart puis fichier WebP sous `/files` ;
+  - séance (création puis renvoi identique), liste, stats ;
+  - `/health` et en-têtes de sécurité.

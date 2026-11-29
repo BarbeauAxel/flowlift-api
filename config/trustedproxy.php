@@ -8,8 +8,11 @@
 | Les en-têtes crus sont fixés dans bootstrap/app.php (X-Forwarded-For et X-Forwarded-Proto seulement).
 */
 
+// Désactivé par défaut, comme ForwardedHeaders:Enabled en C# : FORWARDED_HEADERS_ENABLED=true active la lecture,
+// et TRUSTED_PROXIES est alors obligatoire en production (flowlift:check-production).
+$enabled = (bool) env('FORWARDED_HEADERS_ENABLED', false);
 $proxies = array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', '')))));
 
 return [
-    'proxies' => $proxies === [] ? null : $proxies,
+    'proxies' => ! $enabled || $proxies === [] ? null : $proxies,
 ];

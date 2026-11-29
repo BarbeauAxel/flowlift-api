@@ -284,6 +284,25 @@ Ces routes anonymes servent d'exemple ; la réécriture doit les reproduire tant
 - **Seed** : idempotent, il refuse de tourner si des migrations sont en attente. Il est lancé au démarrage en
   Development et Testing, et par `dotnet Flowlift.Api.dll seed` ailleurs.
 
+### Version Laravel : configuration de production
+
+- **Variables exigées** (`App\Support\ProductionConfiguration`) : `APP_KEY`, `DB_HOST`, `DB_DATABASE`,
+  `DB_USERNAME`, `DB_PASSWORD` et `FLOWLIFT_STORAGE_PATH`, qui remplace les réglages R2 (stockage local sur un volume
+  persistant). Si `FORWARDED_HEADERS_ENABLED=true` (équivalent de `ForwardedHeaders__Enabled`), `TRUSTED_PROXIES`
+  l'est aussi. Une valeur blanche compte comme absente.
+- **Refus de démarrer** : même message qu'en C# (« Configuration de production incomplète : l'API ne démarre pas.
+  Variables d'environnement manquantes : … »).
+  - `php artisan flowlift:check-production`, lancé par l'entrypoint de l'image avant toute commande, sort avec le
+    code 1 : le conteneur ne démarre pas.
+  - En filet de sécurité, aucune requête HTTP n'est servie en production si la configuration est incomplète.
+  - Les outils du build (`route:cache`, `event:cache`) n'en ont pas besoin, comme en C#.
+- **`APP_DEBUG`** est ignoré en production (toujours `false`).
+- **Migrations** : jamais au démarrage. `php artisan migrate --force`, puis `php artisan db:seed --force`, par une
+  commande dédiée (README, section « Production »).
+- **Planificateur** (`php artisan schedule:work`, service `scheduler`) : purge des refresh tokens et des jetons
+  Sanctum expirés (`sanctum:prune-expired`), chaque jour.
+- **Tests** : les 3 `ProductionConfigurationTests` sont portés (`tests/Feature/Hosting`).
+
 ## Base de données (référence)
 
 - **Schéma exact** : [docs/sql/schema-csharp.sql](../sql/schema-csharp.sql), avec les tables en snake_case.

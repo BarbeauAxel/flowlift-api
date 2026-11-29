@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [laravel]
+    branches: [main, laravel]
   pull_request:
 
 concurrency:
@@ -143,3 +143,16 @@ jobs:
         run: |
           pg_dump --version
           scripts/schema-diff.sh
+
+  # Bout en bout sur la VRAIE image de production (docker/production/Dockerfile) : docker-compose.prod.yml avec une
+  # base vide, migrate --force et db:seed --force, puis un scénario HTTP réel (scripts/e2e.sh) : register, login,
+  # avatar en multipart, fichier WebP sous /files, séance, liste, /health. Échoue au moindre écart.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Production image end to end
+        run: scripts/e2e-compose.sh

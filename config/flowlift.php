@@ -41,6 +41,14 @@ return [
     // (« /files ») ou absolu (« https://api.flowlift.app/files »).
     'storage' => [
         'public_base_url' => env('FLOWLIFT_STORAGE_PUBLIC_BASE_URL') ?: '/files',
+        // Dossier des fichiers tel que configuré (obligatoire en production : volume persistant), sans repli.
+        'path' => env('FLOWLIFT_STORAGE_PATH'),
+    ],
+
+    // Reverse proxy (section « ForwardedHeaders » de la version C#) : X-Forwarded-For et X-Forwarded-Proto ne sont
+    // lus que si FORWARDED_HEADERS_ENABLED vaut true, et seulement depuis TRUSTED_PROXIES (obligatoire alors).
+    'forwarded_headers' => [
+        'enabled' => (bool) env('FORWARDED_HEADERS_ENABLED', false),
     ],
 
     // Purge nocturne des refresh tokens (3 h UTC), section « RefreshTokenPurge ».

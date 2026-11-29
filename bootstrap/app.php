@@ -56,6 +56,12 @@ return Application::configure(basePath: dirname(__DIR__))
             ->timezone('UTC')
             ->when(fn (): bool => (bool) config('flowlift.refresh_token_purge.enabled'))
             ->onFailure(fn () => Log::error('Échec de la purge des refresh tokens'));
+
+        // Jetons d'accès Sanctum expirés depuis plus de 24 h : supprimés chaque jour à 3 h 30 UTC.
+        $schedule->command('sanctum:prune-expired --hours=24')
+            ->dailyAt('03:30')
+            ->timezone('UTC')
+            ->onFailure(fn () => Log::error('Échec de la purge des jetons d\'accès expirés'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Toutes les erreurs sortent en ProblemDetails (RFC 9457), quelle que soit la requête.

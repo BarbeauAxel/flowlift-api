@@ -7,6 +7,7 @@ use App\Auth\Google\GoogleApiTokenVerifier;
 use App\Auth\Google\GoogleTokenVerifier;
 use App\Models\PersonalAccessToken;
 use App\Support\Json;
+use App\Support\ProductionConfiguration;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Database\Seeders\DatabaseSeeder;
@@ -47,6 +48,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Production incomplète : aucune requête n'est servie (le conteneur, lui, ne démarre même pas :
+        // flowlift:check-production dans l'entrypoint).
+        if ($this->app->isProduction() && ! $this->app->runningInConsole()) {
+            ProductionConfiguration::assertComplete();
+        }
+
         // Dates immuables partout : now() renvoie un CarbonImmutable.
         Date::use(CarbonImmutable::class);
 

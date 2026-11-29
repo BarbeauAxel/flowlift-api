@@ -410,6 +410,24 @@ it('accepts the limits themselves: 5 minutes ahead, 24 hours, 50 sets, 10 values
         ->and($session['exercises'][1]['sets'][0]['values'][0]['value'])->toBe(999.999);
 });
 
+// Ajouté (écart volontaire avec la version C#, qui prenait 0) : chaque valeur doit avoir un value explicite.
+it('requires an explicit value for every value of a set', function (array $value) {
+    $me = newUser();
+    $id = newId();
+
+    $problem = assertProblem(putSession($me['token'], $id, sessionBody(sessionStart(), null, [sessionLine(newId(), ReferenceData::EXERCISE_BENCH_PRESS, [
+        sessionSet(newId(), 5, [kg(60)]),
+        ['id' => newId(), 'type' => 'Normal', 'reps' => 5, 'values' => [$value]],
+    ])])), 400);
+
+    expect(array_keys($problem['errors']))->toBe(['exercises[0].sets[1].values[0].value'])
+        ->and(WorkoutSession::query()->whereKey($id)->exists())->toBeFalse();
+})->with([
+    'absente' => [['metricId' => ReferenceData::METRIC_WEIGHT]],
+    'null' => [['metricId' => ReferenceData::METRIC_WEIGHT, 'value' => null]],
+    'texte' => [['metricId' => ReferenceData::METRIC_WEIGHT, 'value' => '60']],
+]);
+
 // Porté : Deleted_exercise_is_refused_in_a_new_session_but_kept_in_an_existing_one
 it('refuses a deleted exercise in a new session but keeps it in an existing one', function () {
     $me = newUser();

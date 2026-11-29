@@ -38,3 +38,5 @@ Thumbs.db
 
 # Document OpenAPI exporté par Scramble (comparaison avec docs/openapi.json)
 /storage/app/openapi-laravel.json
+.env.e2e
+.env.e2e.refus

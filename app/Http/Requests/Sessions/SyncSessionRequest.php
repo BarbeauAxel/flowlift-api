@@ -89,8 +89,9 @@ final class SyncSessionRequest extends ApiRequest
             }],
             'exercises.*.sets.*.values.*' => ['required', 'array'],
             'exercises.*.sets.*.values.*.metricId' => $id,
-            // Absente : 0 (decimal non nullable en C#) ; fournie : un nombre JSON d'au plus 3 décimales et 7 chiffres entiers.
-            'exercises.*.sets.*.values.*.value' => ['sometimes', function (string $attribute, mixed $value, Closure $fail): void {
+            // Obligatoire, écart volontaire (la version C# prenait 0 pour une valeur absente) : un nombre JSON d'au plus
+            // 3 décimales et 7 chiffres entiers.
+            'exercises.*.sets.*.values.*.value' => ['required', function (string $attribute, mixed $value, Closure $fail): void {
                 if (! is_int($value) && ! is_float($value)) {
                     $fail('Le champ :attribute doit être un nombre.');
                 } elseif (abs($value) >= 10_000_000 || round($value, 3) != $value) {
