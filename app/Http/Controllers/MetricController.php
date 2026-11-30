@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Metric;
+use App\OpenApi\ApiOperation;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -13,6 +14,7 @@ final class MetricController extends Controller
     /**
      * Métriques mesurables sur une série (poids, durée, distance), triées par clé.
      */
+    #[ApiOperation(id: 'ListMetrics', tag: 'Metrics', summary: 'Métriques mesurables sur une série (poids, durée, distance), triées par key.', responses: [200 => 'MetricResponse'], arrayOf: true)]
     public function __invoke(): JsonResponse
     {
         return response()->json(Metric::query()->orderBy('key')->orderBy('id')->get()

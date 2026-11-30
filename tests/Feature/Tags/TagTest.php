@@ -50,6 +50,7 @@ it('lists the global tags and mine, sorted by type then label', function () {
 
 // Ajouté (règle sans test) : filtre type donné en entier ; valeur inconnue → 400.
 it('filters by a type given as an integer and refuses an unknown type', function () {
+    $this->withoutContractRequestChecks(); // tolérance testée, hors contrat : type en entier
     $me = newUser();
     createTag($me['token'], 'Haltère '.uniqueSuffix(), 'Equipment');
 
@@ -98,6 +99,7 @@ it('requires the permission for a global tag', function () {
 
 // Ajouté : création 201, Location, libellé enregistré sans les blancs, type lu sans tenir compte de la casse.
 it('creates a tag with its location, trimmed, with a case-insensitive or integer type', function () {
+    $this->withoutContractRequestChecks(); // tolérance testée, hors contrat : type sans tenir compte de la casse
     $me = newUser();
 
     $response = api('POST', '/tags', ['label' => "  Sangle {$me['id']}  ", 'type' => 'equipment'], $me['token'])->assertCreated();

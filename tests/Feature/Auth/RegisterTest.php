@@ -144,6 +144,7 @@ it('rejects the invalid email {0}', function (string $email) {
 
 // Ajouté (règle sans test) : nouveau tirage du code ami en cas de collision, jusqu'à 5 essais.
 it('draws a new friend code after a collision, up to 5 attempts', function () {
+    $this->withoutContractChecks(); // panne simulée : 500, hors contrat
     $taken = User::factory()->create(['friend_code' => 'AAAAAAAAAA']);
     $codes = ['AAAAAAAAAA', 'AAAAAAAAAA', 'BBBBBBBBBB'];
     app()->instance(FriendCodeGenerator::class, new class($codes) extends FriendCodeGenerator

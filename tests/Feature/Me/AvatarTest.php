@@ -97,6 +97,7 @@ it('returns 400 when the file is missing', function () {
 
 // Ajouté (règle sans test) : si l'enregistrement en base échoue, le fichier ajouté est supprimé.
 it('deletes the stored file when saving the picture fails', function () {
+    $this->withoutContractChecks(); // panne simulée : 500, hors contrat
     $auth = registerUser();
     Picture::creating(fn () => throw new RuntimeException('base indisponible'));
 

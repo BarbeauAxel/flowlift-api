@@ -25,6 +25,7 @@ function sessionPhotoPath(string $sessionId): string
 
 // Porté : List_filters_by_status_dates_and_workout_with_correct_volume
 it('filters the list by status, dates and workout with the right volume', function () {
+    $this->withoutContractRequestChecks(); // tolérance testée, hors contrat : status sans tenir compte de la casse
     $me = newUser();
     $workout = createWorkout($me['token'], 'Programme');
     $old = syncSession($me['token'], benchSession(now()->subDays(10)));

@@ -6,12 +6,16 @@ use App\Actions\Me\CurrentAccount;
 use App\Auth\Google\GoogleApiTokenVerifier;
 use App\Auth\Google\GoogleTokenVerifier;
 use App\Models\PersonalAccessToken;
+use App\OpenApi\ContractTransformer;
 use App\Support\Json;
 use App\Support\ProductionConfiguration;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Database\Seeders\DatabaseSeeder;
 use Dedoc\Scramble\Scramble;
+use Dedoc\Scramble\Support\Generator\OpenApi;
+use Dedoc\Scramble\Support\Generator\Operation;
+use Dedoc\Scramble\Support\RouteInfo;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Database\Events\NoPendingMigrations;
@@ -30,6 +34,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // Export du contrat (php artisan scramble:export) : sans base ni serveur. L'inférence de Scramble lit les
+        // colonnes des modèles ; une base SQLite vide en mémoire la rend indépendante de l'état de PostgreSQL (le
+        // contrat ne dépend que du code : #[ApiOperation] et App\OpenApi\Schemas).
+        if ($this->app->runningConsoleCommand('scramble:export', 'scramble:analyze')) {
+            config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
+        }
+
         // Documentation OpenAPI (Scramble) : routes déclarées en local uniquement. Ailleurs, /docs n'existe pas
         // (401 comme toute route inconnue, à l'image de Scalar dans la version C#).
         Scramble::ignoreDefaultRoutes();
@@ -93,9 +104,12 @@ class AppServiceProvider extends ServiceProvider
             Scramble::registerJsonSpecificationRoute('docs/api.json');
         }
 
-        Scramble::configure()->routes(
-            fn (Route $route): bool => ! in_array($route->uri(), ['health', 'docs/api', 'docs/api.json'], true),
-        );
+        // Contrat docs/openapi.json (php artisan scramble:export) : Scramble découvre les routes, #[ApiOperation] et
+        // App\OpenApi\Schemas donnent les formes exactes (voir ContractTransformer).
+        Scramble::configure()
+            ->routes(fn (Route $route): bool => ! in_array($route->uri(), ['docs/api', 'docs/api.json'], true))
+            ->withDocumentTransformers(fn (OpenApi $openApi) => app(ContractTransformer::class)->document($openApi))
+            ->withOperationTransformers(fn (Operation $operation, RouteInfo $routeInfo) => app(ContractTransformer::class)->operation($operation, $routeInfo));
     }
 
     /**

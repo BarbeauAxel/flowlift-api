@@ -22,6 +22,7 @@ function workoutIds(array $page): array
 
 // Porté : Scopes_search_and_tags
 it('filters by scope, search and tags', function () {
+    $this->withoutContractRequestChecks(); // tolérance testée, hors contrat : scope et sort sans tenir compte de la casse
     $me = newUser();
     $other = newUser();
     $token = uniqueSuffix();
@@ -67,6 +68,7 @@ it('filters public workouts by visible tags only and sorts them by popularity', 
 
 // Porté : Sorts_recent_popular_alpha
 it('sorts by recent, popular and alpha', function () {
+    $this->withoutContractRequestChecks(); // tolérance testée, hors contrat : scope et sort sans tenir compte de la casse
     $me = newUser();
     $token = uniqueSuffix();
     $banana = createWorkout($me['token'], "Banane {$token}", isPublic: true);
