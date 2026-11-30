@@ -144,6 +144,66 @@ jobs:
           pg_dump --version
           scripts/schema-diff.sh
 
+  # Contrat de l'API : docs/openapi.json (dont le front génère son client) doit être EXACTEMENT l'export Scramble du
+  # code (php artisan scramble:export, sans base ni serveur : SQLite vide en mémoire, voir AppServiceProvider). Échoue
+  # au moindre écart, en affichant le diff : relancer l'export et commiter le fichier. Puis les tests de contrat :
+  # paramètres de requête sous leurs noms documentés, réponses communes (401, 413, 415) sur chaque opération.
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: flowlift_test
+          POSTGRES_USER: flowlift
+          POSTGRES_PASSWORD: flowlift
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowlift -d flowlift_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_pgsql, pdo_sqlite, intl, imagick
+          coverage: none
+          ini-values: memory_limit=1G, date.timezone=UTC
+
+      - name: Cache Composer
+        uses: actions/cache@v6
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: docs/openapi.json = export Scramble
+        run: |
+          php artisan scramble:export
+          git diff --exit-code -- docs/openapi.json
+
+      - name: Contract tests
+        run: php artisan test --compact tests/Feature/Contract
+
   # Bout en bout sur la VRAIE image de production (docker/production/Dockerfile) : docker-compose.prod.yml avec une
   # base vide, migrate --force et db:seed --force, puis un scénario HTTP réel (scripts/e2e.sh) : register, login,
   # avatar en multipart, fichier WebP sous /files, séance, liste, /health. Échoue au moindre écart.

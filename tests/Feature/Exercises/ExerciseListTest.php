@@ -59,6 +59,7 @@ it('requires all the tags of the filter', function () {
 
 // Porté : Each_scope_returns_the_expected_exercises
 it('returns the expected exercises for each scope', function () {
+    $this->withoutContractRequestChecks(); // tolérance testée, hors contrat : scope et sort sans tenir compte de la casse
     $me = newUser();
     $other = newUser();
     $admin = newUser(admin: true);
@@ -80,6 +81,7 @@ it('returns the expected exercises for each scope', function () {
 
 // Porté : Each_sort_orders_the_results
 it('orders the results for each sort', function () {
+    $this->withoutContractRequestChecks(); // tolérance testée, hors contrat : scope et sort sans tenir compte de la casse
     $me = newUser();
     $token = uniqueSuffix();
     $banana = createExercise($me['token'], "Banane {$token}", isPublic: true);

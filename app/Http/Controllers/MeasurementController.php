@@ -8,6 +8,8 @@ use App\Http\Requests\Me\CreateMeasurementRequest;
 use App\Http\Requests\Me\ListMeasurementsRequest;
 use App\Http\Resources\MeasurementResource;
 use App\Models\Measurement;
+use App\OpenApi\ApiOperation;
+use App\OpenApi\Query;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -26,6 +28,7 @@ final class MeasurementController extends Controller
     /**
      * Ajoute une mesure (poids 20–400 kg, taille 50–260 cm).
      */
+    #[ApiOperation(id: 'CreateMeasurement', tag: 'Me', summary: 'Ajoute une mesure (poids 20–400 kg, taille 50–260 cm).', body: 'CreateMeasurementRequest', responses: [201 => 'MeasurementResponse'], headers: [201 => ['Location' => '/me/measurements?type=<Type>']])]
     public function store(CreateMeasurementRequest $request): JsonResponse
     {
         $measurement = $this->measurements->create(
@@ -43,6 +46,7 @@ final class MeasurementController extends Controller
     /**
      * Mesures d'un type, par date croissante. Encoder « + » en %2B dans from/to.
      */
+    #[ApiOperation(id: 'ListMeasurements', tag: 'Me', summary: 'Mesures d\'un type, par date croissante (non paginé).', query: Query::MEASUREMENT_LIST, responses: [200 => 'MeasurementResponse'], arrayOf: true)]
     public function index(ListMeasurementsRequest $request): JsonResponse
     {
         $list = $this->measurements->list($this->account->find($request->user()), $request->type(), $request->from(), $request->to());
@@ -53,6 +57,7 @@ final class MeasurementController extends Controller
     /**
      * Supprime une de mes mesures (404 si elle n'existe pas ou appartient à quelqu'un d'autre).
      */
+    #[ApiOperation(id: 'DeleteMeasurement', tag: 'Me', summary: 'Supprime une de mes mesures.', responses: [204 => null], errors: [404 => ['measurement_not_found']])]
     public function destroy(Request $request, string $id): Response
     {
         $this->measurements->delete($this->account->find($request->user()), $id);

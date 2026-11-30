@@ -100,6 +100,7 @@ it('lets an admin set the image of a global exercise', function () {
 
 // Ajouté : si l'enregistrement échoue, le fichier ajouté est supprimé et l'ancienne image reste.
 it('removes the new file and keeps the previous image when saving fails', function () {
+    $this->withoutContractChecks(); // panne simulée : 500, hors contrat
     $me = newUser();
     $exercise = createExercise($me['token'], 'Échec '.uniqueSuffix());
     $url = "/exercises/{$exercise['id']}/image";

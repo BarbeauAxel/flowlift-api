@@ -25,8 +25,12 @@
         "laravel/pint": "^1.27",
         "mockery/mockery": "^1.6",
         "nunomaduro/collision": "^8.6",
+        "opis/json-schema": "^2.4",
         "pestphp/pest": "^5.3",
         "pestphp/pest-plugin-laravel": "^5.0"
+    },
+    "replace": {
+        "google/apiclient-services": "*"
     },
     "autoload": {
         "psr-4": {
@@ -72,16 +76,12 @@
         ],
         "pre-package-uninstall": [
             "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
-        ],
-        "pre-autoload-dump": [
-            "Google\\Task\\Composer::cleanup"
         ]
     },
     "extra": {
         "laravel": {
             "dont-discover": []
-        },
-        "google/apiclient-services": ["Oauth2"]
+        }
     },
     "config": {
         "optimize-autoloader": true,

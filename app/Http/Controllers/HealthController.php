@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\OpenApi\ApiOperation;
+use App\OpenApi\ContractTransformer;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -13,6 +15,7 @@ use Throwable;
  */
 final class HealthController extends Controller
 {
+    #[ApiOperation(id: 'GetHealth', tag: 'Health', summary: '« Healthy » si PostgreSQL répond, « Unhealthy » (503) sinon.', responses: [200 => ContractTransformer::TEXT, 503 => ContractTransformer::TEXT])]
     public function __invoke(): Response
     {
         try {

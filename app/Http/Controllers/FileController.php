@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\OpenApi\ApiOperation;
+use App\OpenApi\ContractTransformer;
 use App\Services\Storage\FileStorage;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -14,6 +16,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final class FileController extends Controller
 {
+    #[ApiOperation(id: 'GetFile', tag: 'Files', summary: 'Fichier envoyé (image WebP), sans authentification, avec un cache d\'un an (immutable).', responses: [200 => ContractTransformer::FILE], errors: [404 => []])]
     public function __invoke(string $key, FileStorage $storage): BinaryFileResponse
     {
         try {

@@ -1,7 +1,8 @@
 # Flowlift API
 
 Spécifications techniques du back-end de Flowlift. Le comportement fonctionnel est décrit dans
-[docs/spec/](docs/spec/README.md), et le contrat HTTP dans [docs/openapi.json](docs/openapi.json).
+[docs/spec/](docs/spec/README.md), et le contrat HTTP dans [docs/openapi.json](docs/openapi.json), généré depuis le
+code.
 
 ## Stack
 
@@ -12,8 +13,8 @@ Spécifications techniques du back-end de Flowlift. Le comportement fonctionnel 
 | Base de données | PostgreSQL 17 |
 | Authentification | Laravel Sanctum (jetons opaques) + refresh tokens maison |
 | Images | Intervention Image 3, pilote Imagick (ImageMagick 7) |
-| Documentation | Scramble (local uniquement) |
-| Tests | Pest, sur PostgreSQL réel |
+| Contrat d'API | OpenAPI 3.1 généré par Scramble (`docs/openapi.json`) ; interface `/docs/api` en local uniquement |
+| Tests | Pest, sur PostgreSQL réel ; réponses validées contre le contrat (opis/json-schema) |
 | Qualité | Pint, Larastan niveau 9 |
 | Serveur de production | FrankenPHP (Caddy + PHP 8.4), mode classique |
 | CI | GitHub Actions |
@@ -113,24 +114,65 @@ Exécutées par `php artisan schedule:work`.
   validées en base puis supprimées.
 - **Bout en bout** : `scripts/e2e-compose.sh` construit l'image de production, démarre
   `docker-compose.prod.yml` sur une base vide et joue `scripts/e2e.sh` en HTTP réel.
-- **CI** : Pint, Larastan, Pest, parité du schéma et bout en bout, sur `main` et les pull requests.
+- **Contrat** : chaque requête des tests qui passe par une route documentée est vérifiée contre
+  `docs/openapi.json` (`tests/Support/Contract.php`) : statut documenté, réponse conforme au schéma en mode strict
+  (un champ non déclaré échoue), et pour une requête réussie, paramètres et corps conformes. Un test de tolérance
+  (énumération sans tenir compte de la casse) s'en dispense avec `withoutContractRequestChecks()`.
+- **CI** : Pint, Larastan, Pest, contrat, parité du schéma et bout en bout, sur `main` et les pull requests.
+
+## Contrat d'API
+
+[docs/openapi.json](docs/openapi.json) (OpenAPI 3.1) décrit l'API réelle ; le front en génère son client.
+
+- **Généré depuis le code** : `php artisan scramble:export`, sans base ni serveur. Scramble découvre les routes ;
+  l'attribut `#[ApiOperation]` de chaque méthode de contrôleur et `app/OpenApi/Schemas.php` donnent les formes
+  exactes (Scramble ne sait pas inférer les projections SQL). Une route sans attribut fait échouer l'export.
+- **Réponses communes** déduites des middlewares (`app/OpenApi/ContractTransformer.php`) : 401 et Bearer
+  (`auth:sanctum`), 400, 413 et 415 (corps JSON), 429 (`rate.limit`).
+- **CI (job `contract`)** : échoue si l'export ne correspond plus au fichier commité, puis lance les tests de
+  contrat (`tests/Feature/Contract`) : chaque paramètre de requête est envoyé sous le nom écrit dans le contrat et
+  son effet est vérifié.
+- **Après un changement de route, de règle ou de réponse** : mettre à jour l'attribut ou le schéma, relancer
+  l'export, commiter `docs/openapi.json`.
+- **Historique** : le contrat de la version C# (paramètres en PascalCase) est dans
+  [docs/reference/openapi-csharp.json](docs/reference/openapi-csharp.json).
 
 ## Développement
 
-Docker Desktop suffit : PostgreSQL 17 et PHP 8.4 (Alpine 3.24, ImageMagick 7) tournent en conteneur.
+Docker Desktop suffit : PostgreSQL 17 et PHP 8.4 (Alpine 3.24, ImageMagick 7) tournent en conteneur. **Toutes les
+commandes PHP et Composer passent par le conteneur `php`** (`docker compose run --rm php …`), y compris sous
+Windows : aucune installation locale de PHP n'est utilisée.
+
+Nouveau poste, de bout en bout :
 
 ```bash
-docker compose up -d                                  # PostgreSQL (localhost:5433) + Adminer (localhost:8081)
-docker compose run --rm php composer install
+git clone https://github.com/BarbeauAxel/flowlift-api.git
+cd flowlift-api
 cp .env.example .env
+docker compose up -d --wait                           # PostgreSQL (localhost:5433) + Adminer (localhost:8081)
+docker compose run --rm php composer install
 docker compose run --rm php php artisan key:generate
-docker compose run --rm php php artisan migrate        # sème aussi les données de référence
+docker compose run --rm php php artisan migrate       # en local, sème aussi les données de référence
+docker compose run --rm php php artisan db:seed       # facultatif : relance le seed (idempotent)
+docker compose --profile dev up -d --wait api         # API : http://localhost:8000
+curl http://localhost:8000/health                     # Healthy
+docker compose run --rm php php artisan test
 ```
+
+- **Base de test** : `flowlift_test`, créée à la première initialisation du volume PostgreSQL. Sur un volume plus
+  ancien : `docker compose exec postgres createdb -U flowlift flowlift_test`.
+- **API de développement** : serveur intégré de PHP lancé directement (pas `php artisan serve`, qui ne transmet
+  pas les variables d'environnement du conteneur à son processus : `DB_HOST=127.0.0.1` du `.env` reprenait le
+  dessus). Les variables `DB_HOST` et `DB_PORT` du compose l'emportent sur le `.env`.
+- **Ports de l'hôte** : `FLOWLIFT_DB_PORT`, `FLOWLIFT_ADMINER_PORT`, `FLOWLIFT_API_PORT` (5433, 8081, 8000 par
+  défaut), par exemple pour faire tourner deux copies du dépôt.
+- **Google** : seul `google/apiclient` est installé (vérification des idTokens), sans `google/apiclient-services`
+  (`replace` dans `composer.json`) : plus de script de nettoyage de 38 000 fichiers à l'installation.
 
 | Action | Commande (préfixe `docker compose run --rm php`) |
 | --- | --- |
-| API | `docker compose --profile dev up -d api` → http://localhost:8000 |
 | Tests | `php artisan test` |
+| Contrat d'API | `php artisan scramble:export` |
 | Style | `vendor/bin/pint --test` |
 | Analyse statique | `vendor/bin/phpstan analyse` |
 | Parité du schéma | `scripts/schema-diff.sh` |

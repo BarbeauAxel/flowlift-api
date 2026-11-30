@@ -31,7 +31,8 @@ return [
     /*
      * The path where your OpenAPI specification will be exported.
      */
-    'export_path' => 'storage/app/openapi-laravel.json',
+    // Contrat de l'API, commité : php artisan scramble:export (la CI échoue s'il ne correspond plus à l'export).
+    'export_path' => 'docs/openapi.json',
 
     /*
      * Cache configuration for the generated OpenAPI document.
@@ -57,7 +58,7 @@ return [
         /*
          * Description rendered on the home page of the API documentation (`/docs/api`).
          */
-        'description' => 'Back-end de Flowlift. Contrat de référence : docs/openapi.json (version C#, tag csharp-v1).',
+        'description' => '', // écrite par App\OpenApi\ContractTransformer
     ],
 
     'ui' => [

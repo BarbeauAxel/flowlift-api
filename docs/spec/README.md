@@ -17,8 +17,10 @@ règle métier et chaque cas de test listé ici.
 
 ## Autres références
 
-- **Contrat d'API** : [docs/openapi.json](../openapi.json), généré par le build de `csharp-v1`. Il sert aussi au
-  client TypeScript de l'appli : la version Laravel doit produire un contrat équivalent.
+- **Contrat d'API** : [docs/openapi.json](../openapi.json), généré depuis le code Laravel
+  (`php artisan scramble:export`) ; le client TypeScript de l'appli en est généré. Le contrat de la version C#
+  (paramètres de requête en PascalCase) est conservé pour l'historique :
+  [docs/reference/openapi-csharp.json](../reference/openapi-csharp.json).
 - **Schéma de la base** : [docs/sql/schema-csharp.sql](../sql/schema-csharp.sql) (`pg_dump --schema-only` après
   application des 3 migrations sur une base vide : tables, contraintes CHECK, index, `f_unaccent`).
 - **Données de référence** : [docs/sql/seed-csharp.sql](../sql/seed-csharp.sql) (`pg_dump --data-only` des

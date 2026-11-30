@@ -211,6 +211,7 @@ it('enforces the target bounds ({0}, {1}, {2})', function (int $sets, int $reps,
 
 // Ajouté : validation du corps (nom, jour, libellés, exercice vide), bornes incluses acceptées.
 it('validates the body of a workout', function () {
+    $this->withoutContractRequestChecks(); // tolérance testée, hors contrat : scheduledDay sans tenir compte de la casse
     $me = newUser();
 
     $problem = assertProblem(api('POST', '/workouts', [

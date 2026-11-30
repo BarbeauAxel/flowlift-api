@@ -1,7 +1,10 @@
-# Développement :
-#   docker compose up -d                              → PostgreSQL 17 (localhost:5433) + Adminer (localhost:8081)
+# Développement (séquence complète d'un nouveau poste : README, « Développement ») :
+#   docker compose up -d --wait                       → PostgreSQL 17 (localhost:5433) + Adminer (localhost:8081)
 #   docker compose run --rm php composer install      → outils PHP 8.4 (composer, artisan, pest, pint, phpstan)
-#   docker compose --profile dev up -d api            → API sur http://localhost:8000
+#   docker compose --profile dev up -d --wait api     → API sur http://localhost:8000 (/health : 200)
+# Toutes les commandes PHP et Composer passent par le conteneur « php » : aucune installation locale n'est utilisée.
+# Ports de l'hôte modifiables (FLOWLIFT_DB_PORT, FLOWLIFT_ADMINER_PORT, FLOWLIFT_API_PORT), par exemple pour faire
+# tourner deux copies du dépôt ; les conteneurs sont nommés d'après le dossier (projet compose).
 # Les identifiants ci-dessous sont des valeurs LOCALES et publiques : ne jamais les réutiliser ailleurs.
 
 x-php: &php
@@ -12,7 +15,8 @@ x-php: &php
   volumes:
     - .:/app
   environment:
-    # Dans le réseau compose, PostgreSQL est « postgres:5432 » (et non localhost:5433 comme depuis l'hôte).
+    # Dans le réseau compose, PostgreSQL est « postgres:5432 » (et non localhost:5433 comme depuis l'hôte). Ces
+    # variables l'emportent sur le .env (Laravel ne remplace jamais une variable d'environnement existante).
     DB_HOST: postgres
     DB_PORT: 5432
   depends_on:
@@ -22,14 +26,13 @@ x-php: &php
 services:
   postgres:
     image: postgres:17
-    container_name: flowlift-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: flowlift
       POSTGRES_USER: flowlift
       POSTGRES_PASSWORD: flowlift
     ports:
-      - "5433:5432"
+      - "${FLOWLIFT_DB_PORT:-5433}:5432"
     volumes:
       - flowlift-pgdata:/var/lib/postgresql/data
       - ./docker/postgres:/docker-entrypoint-initdb.d:ro
@@ -41,10 +44,9 @@ services:
 
   adminer:
     image: adminer
-    container_name: flowlift-adminer
     restart: unless-stopped
     ports:
-      - "8081:8080"
+      - "${FLOWLIFT_ADMINER_PORT:-8081}:8080"
     environment:
       ADMINER_DEFAULT_SERVER: postgres
     depends_on:
@@ -56,13 +58,28 @@ services:
     <<: *php
     profiles: ["tools"]
 
-  # API de développement (serveur intégré de PHP)
+  # API de développement : serveur intégré de PHP lancé directement, avec le routeur de Laravel. Pas de
+  # « php artisan serve » : son processus fils ne reçoit que quelques variables d'environnement (APP_ENV, PATH…), si
+  # bien que DB_HOST=127.0.0.1 du .env reprenait le dessus sur DB_HOST=postgres (503 sur /health).
+  # Le routeur de Laravel (server.php) cherche index.php dans le dossier courant : public/.
   api:
     <<: *php
     profiles: ["dev"]
-    command: ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+    working_dir: /app/public
+    command: ["php", "-S", "0.0.0.0:8000", "../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      PHP_CLI_SERVER_WORKERS: 4
     ports:
-      - "8000:8000"
+      - "${FLOWLIFT_API_PORT:-8000}:8000"
+    # Corps exigé : une erreur fatale de PHP répond aussi 200 avec le serveur intégré.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8000/health | grep -qx Healthy"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
 
 volumes:
   flowlift-pgdata:

@@ -85,6 +85,7 @@ it('tolerates a date up to 5 minutes in the future', function () {
 
 // Ajouté : validation du corps (type inconnu, valeur en texte, date illisible).
 it('validates the type, the value and the date', function () {
+    $this->withoutContractRequestChecks(); // tolérance testée, hors contrat : type en entier
     $auth = registerUser();
 
     expect(assertProblem(postMeasurement(['type' => 'Poids', 'value' => 80], $auth['accessToken']), 400)['errors'])->toHaveKey('type')
@@ -116,6 +117,7 @@ it('lists by type and dates, sorted ascending', function () {
 
 // Ajouté : to antérieur à from → 400 ; type entier accepté.
 it('rejects a to before from and accepts an integer type', function () {
+    $this->withoutContractRequestChecks(); // tolérance testée, hors contrat : type en entier
     $auth = registerUser();
     postMeasurement(['type' => 'Height', 'value' => 180], $auth['accessToken'])->assertCreated();
 
