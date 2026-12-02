@@ -1,0 +1,46 @@
+# Surcouche VPS du compose de développement (docs/infra/vps.md, « Dev sur le VPS »).
+# À utiliser par scripts/dev-vps.sh, ou à la main :
+#   docker compose -f docker-compose.yml -f compose.vps.yml --profile dev up -d --wait
+#
+# - Ports liés à l'IP Tailscale du VPS (FLOWLIFT_DEV_IP), jamais à 0.0.0.0 ni à l'IP publique : les ports publiés
+#   par Docker contournent ufw. « !override » remplace les ports du compose de développement au lieu de s'y ajouter.
+# - Un projet compose par développeur (conteneurs, réseau et volume séparés) : flowlift-dev-<utilisateur>.
+#   COMPOSE_PROJECT_NAME (dans le .env) l'emporte sur ce nom.
+# - Limites de mémoire, pour protéger la future prod sur le même serveur (8 Go de RAM).
+# Aucune adresse dans ce fichier : FLOWLIFT_DEV_IP vient de l'environnement (le script le lit dans « tailscale ip -4 »).
+
+name: flowlift-dev-${USER:?USER non défini}
+
+services:
+  postgres:
+    ports: !override
+      - "${FLOWLIFT_DEV_IP:?FLOWLIFT_DEV_IP : IP Tailscale du VPS (tailscale ip -4)}:${FLOWLIFT_DB_PORT:-5433}:5432"
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+  adminer:
+    ports: !override
+      - "${FLOWLIFT_DEV_IP:?FLOWLIFT_DEV_IP : IP Tailscale du VPS (tailscale ip -4)}:${FLOWLIFT_ADMINER_PORT:-8082}:8080"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  # Outils (composer, artisan, pest, larastan) : Larastan monte à 1 Go de memory_limit PHP.
+  php:
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+
+  # Redémarre avec le serveur : Docker démarre après que l'IP Tailscale est posée (tailscale-online.service).
+  api:
+    restart: unless-stopped
+    ports: !override
+      - "${FLOWLIFT_DEV_IP:?FLOWLIFT_DEV_IP : IP Tailscale du VPS (tailscale ip -4)}:${FLOWLIFT_API_PORT:-8000}:8000"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
